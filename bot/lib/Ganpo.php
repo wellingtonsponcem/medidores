@@ -14,6 +14,7 @@ class Ganpo
 {
     public const URL = 'https://uber-control-psi.vercel.app/api/energia-carro';
     public const SEGREDO = 'GANPO_TOKEN';
+    public const INICIO_CARRO = '2026-11-27';
 
     /** Quem vê o cartão do carro além do admin. */
     public const USUARIOS = ['wellington'];
@@ -60,21 +61,70 @@ class Ganpo
         if ($token === null) {
             return ['configurado' => false] + $p;
         }
+        $res = self::consultarPeriodo($token, $p['de'], $p['ate']);
+        if (!$res['ok']) {
+            return ['configurado' => true] + $p + $res;
+        }
+        $fechada = self::ultimaFechada($pdo, $token);
+        return ['configurado' => true] + $p + $res + ($fechada !== null ? ['fechada' => $fechada] : []);
+    }
 
-        $url = self::URL . '?' . http_build_query(['de' => $p['de'], 'ate' => $p['ate']]);
+    /** Consulta as recargas no Ganpo entre duas datas (AAAA-MM-DD). */
+    public static function consultarPeriodo(string $token, string $de, string $ate): array
+    {
+        $url = self::URL . '?' . http_build_query(['de' => $de, 'ate' => $ate]);
         try {
             $r = Http::get($url, ['Authorization: Bearer ' . $token, 'Accept: application/json'], 10);
         } catch (Throwable $e) {
-            return ['configurado' => true, 'ok' => false, 'erro' => 'O Ganpo não respondeu agora.'] + $p;
+            return ['ok' => false, 'erro' => 'O Ganpo não respondeu agora.'];
         }
         if ($r['status'] === 401 || $r['status'] === 403) {
-            return ['configurado' => true, 'ok' => false, 'erro' => 'O Ganpo recusou o token. Cadastre um novo no painel admin.'] + $p;
+            return ['ok' => false, 'erro' => 'O Ganpo recusou o token. Cadastre um novo no painel admin.'];
         }
         $json = json_decode($r['corpo'], true);
         if ($r['status'] !== 200 || !is_array($json)) {
-            return ['configurado' => true, 'ok' => false, 'erro' => 'O Ganpo não respondeu agora.'] + $p;
+            return ['ok' => false, 'erro' => 'O Ganpo não respondeu agora.'];
         }
-        return ['configurado' => true, 'ok' => true] + $p + self::normalizar($json);
+        return ['ok' => true] + self::normalizar($json);
+    }
+
+    /**
+     * Comparativo Casa 2 (geral) x carro da última fatura fechada da Rua Inhambu,
+     * quando ela já cobre o período em que o carregador passou a funcionar.
+     *
+     * @param PDO|object $pdo
+     */
+    public static function ultimaFechada($pdo, string $token): ?array
+    {
+        try {
+            $stmt = $pdo->prepare('SELECT * FROM vw_energia_rateio WHERE local_medidor = :l ORDER BY data_leitura DESC LIMIT 2');
+            $stmt->execute([':l' => 'rua_inhambu']);
+            $linhas = $stmt->fetchAll();
+        } catch (Throwable $e) {
+            return null;
+        }
+        $atual = $linhas[0] ?? null;
+        $dAtual = $atual ? substr((string) ($atual['data_leitura'] ?? ''), 0, 10) : '';
+        if (!$atual || !self::dataValida($dAtual) || $dAtual < self::INICIO_CARRO) {
+            return null;
+        }
+        $prev = $linhas[1] ?? null;
+        $dPrev = $prev ? substr((string) ($prev['data_leitura'] ?? ''), 0, 10) : '';
+        if (!self::dataValida($dPrev) || $dPrev > $dAtual) {
+            $dPrev = substr($dAtual, 0, 8) . '01';
+        }
+        $res = self::consultarPeriodo($token, $dPrev, $dAtual);
+        if (!$res['ok']) {
+            return null;
+        }
+        return [
+            'de' => $dPrev,
+            'ate' => $dAtual,
+            'casa2_kwh' => round((float) ($atual['consumo_casa_2'] ?? 0), 2),
+            'casa2_valor' => round((float) ($atual['valor_casa_2'] ?? 0), 2),
+            'carro_kwh' => $res['kwh'],
+            'carro_valor' => $res['valor'],
+        ];
     }
 
     /**

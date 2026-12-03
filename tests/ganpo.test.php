@@ -76,4 +76,30 @@ $n = Ganpo::normalizar(['cargas' => [['data' => '2026-11-05', 'kwh' => 10, 'valo
 aproximado($n['kwh'], 15, 'sem total, soma os kWh');
 igual($n['cargas'][1]['data'], null, 'data inválida não passa');
 
+// ---- comparativo fechado Casa 2 x carro (fatura >= 2026-11-27) ----
+$pdo->tabelas['consumo_energia'][] = ['id' => 4, 'data_leitura' => '2026-12-04', 'local_medidor' => 'rua_inhambu'];
+$pdo->tabelas['vw_energia_rateio'][] = [
+    'id' => 2, 'data_leitura' => '2026-11-04', 'local_medidor' => 'rua_inhambu',
+    'consumo_casa_2' => 183, 'valor_casa_2' => 216.05,
+];
+$pdo->tabelas['vw_energia_rateio'][] = [
+    'id' => 4, 'data_leitura' => '2026-12-04', 'local_medidor' => 'rua_inhambu',
+    'consumo_casa_2' => 280, 'valor_casa_2' => 320.00,
+];
+$urlsChamadas = [];
+Http::$transporte = function ($url) use (&$urlsChamadas) {
+    $urlsChamadas[] = $url;
+    if (strpos($url, 'de=2026-11-04&ate=2026-12-04') !== false) {
+        return ['status' => 200, 'corpo' => json_encode(['de' => '2026-11-04', 'ate' => '2026-12-04', 'kwh' => 139.6, 'valor' => 150.75, 'cargas' => []])];
+    }
+    return ['status' => 200, 'corpo' => json_encode(['de' => '2026-12-04', 'ate' => '2026-12-05', 'kwh' => 0, 'valor' => 0, 'cargas' => []])];
+};
+$rFechada = Ganpo::resumo($pdo, '2026-12-05');
+ok(isset($rFechada['fechada']), 'com conta >= 27/11, devolve comparativo fechado Casa 2 x carro');
+igual($rFechada['fechada']['de'], '2026-11-04', 'ciclo fechado começa na leitura anterior');
+igual($rFechada['fechada']['ate'], '2026-12-04', 'ciclo fechado termina na última leitura');
+aproximado((float) $rFechada['fechada']['casa2_kwh'], 280.0, 'kWh geral da Casa 2');
+aproximado((float) $rFechada['fechada']['carro_kwh'], 139.6, 'kWh do carro no ciclo fechado');
+aproximado((float) $rFechada['fechada']['carro_valor'], 150.75, 'valor do carro no ciclo fechado');
+
 encerrarTeste();

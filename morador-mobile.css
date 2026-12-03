@@ -31,7 +31,7 @@
 
 #mx-app * { box-sizing: border-box; }
 #mx-app button { font: inherit; color: inherit; }
-#mx-app .mx-ico { font-family: 'Material Symbols Outlined'; font-weight: normal; font-style: normal; line-height: 1;
+:where(#mx-app) .mx-ico { font-family: 'Material Symbols Outlined'; font-weight: normal; font-style: normal; line-height: 1;
   font-size: 22px; display: inline-block; font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; }
 
 /* ---------- topo ---------- */
@@ -165,10 +165,13 @@
 
 /* carro */
 .mx-carro-topo { display: flex; align-items: center; gap: 12px; }
-.mx-carro-topo .mx-ico { width: 44px; height: 44px; border-radius: 12px; background: var(--mx-accent-soft); color: var(--mx-accent);
-  display: inline-flex; align-items: center; justify-content: center; font-size: 26px; }
+.mx-carro-topo .mx-ico { width: 44px; height: 44px; flex-shrink: 0; border-radius: 12px; background: var(--mx-accent-soft); color: var(--mx-accent);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 26px; line-height: 1; }
 .mx-carro-topo h2 { font-size: 19px; }
 .mx-carro-topo p { margin: 2px 0 0; font-size: 13px; color: var(--mx-muted); }
+.mx-rosca-head { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--mx-line); }
+.mx-rosca-head h2 { font-size: 18px; }
+.mx-rosca-head p { margin: 3px 0 0; font-size: 13px; color: var(--mx-muted); }
 
 /* estados */
 .mx-vazio { text-align: center; color: var(--mx-muted); font-size: 14px; padding: 28px 8px; }

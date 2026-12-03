@@ -9,7 +9,7 @@
   if (!auth) return;
   const perfil = auth.perfil;
   const ehAdmin = perfil === 'admin';
-  const temCarro = String(auth.nome || '').trim().toLowerCase() === 'wellington';
+  const temCarro = ['wellington', 'admin'].includes(String(auth.nome || '').trim().toLowerCase());
   const semAgua = perfil === 'loja2';
 
   const UNIDADE = { casa1: 'Casa 1', casa2: 'Casa 2', casa3: 'Casa 3', loja2: 'Loja 2' };
@@ -24,7 +24,7 @@
     meses: 6,
     extratoMax: 12,
     carro: null,        // null = não buscado; {carregando} | resposta da api
-    fatia: null,        // índice da fatia tocada na rosca
+    fatias: {},         // índice da fatia tocada por gráfico ({ home, carroFechada, carroDia })
     barra: null,        // índice do mês tocado nas barras
   };
 
@@ -101,25 +101,26 @@
     return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${rad} ${rad} 0 ${big} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
   }
 
-  function rosca(r) {
-    const fs = fatias(r).filter(f => f.valor > 0.004);
-    const total = fs.reduce((a, f) => a + f.valor, 0);
-    const meu = fatias(r).find(f => f.minha);
+  function renderRosca({ chave, fs, centroTitulo, centroValor, centroSub, un, pctDe }) {
+    const lista = fs.filter(f => f.valor > 0.004);
+    if (!lista.length) return '';
+    const total = lista.reduce((a, f) => a + f.valor, 0);
+    const temMinha = lista.some(f => f.minha);
     const cinzas = ['#c9d3de', '#dde3ea', '#b7c3d0'];
+    const tons = ['var(--mx-accent)', 'var(--mx-accent-2)', '#5b6b7d', '#c9d3de', '#94a3b8', '#dbe4ee'];
     let ang = -Math.PI / 2, ci = 0;
-    const cores = fs.map(f => f.minha ? 'var(--mx-accent)' : (meu ? cinzas[ci++ % cinzas.length] : null));
-    // admin: sem fatia "minha", cada unidade ganha um tom do serviço
-    const tons = ['var(--mx-accent)', 'var(--mx-accent-2)', '#5b6b7d', '#c9d3de'];
-    const sel = ui.fatia !== null && fs[ui.fatia] ? ui.fatia : null;
+    const rawSel = ui.fatias[chave];
+    const sel = typeof rawSel === 'number' && lista[rawSel] ? rawSel : null;
     const halos = [];
-    const arcos = fs.map((f, i) => {
-      const cor = cores[i] || tons[i % tons.length];
+
+    const arcos = lista.map((f, i) => {
+      const cor = f.cor || (f.minha ? 'var(--mx-accent)' : (temMinha ? cinzas[ci++ % cinzas.length] : tons[i % tons.length]));
       const sweep = total > 0 ? (f.valor / total) * Math.PI * 2 : 0;
-      const cheia = fs.length === 1 || sweep >= Math.PI * 1.999;
+      const cheia = lista.length === 1 || sweep >= Math.PI * 1.999;
       const gap = !cheia ? Math.min(0.04, sweep * 0.25) : 0;
       const a0 = ang + gap / 2;
       const a1 = ang + sweep - gap / 2;
-      f.cor = cor;
+      f._cor = cor;
       f.mid = ang + sweep / 2;
       f.pct = total > 0 ? (f.valor / total) * 100 : 0;
       ang += sweep;
@@ -134,16 +135,16 @@
 
     let tipHtml = '';
     if (sel !== null) {
-      const f = fs[sel];
+      const f = lista[sel];
       const cos = Math.cos(f.mid), sin = Math.sin(f.mid);
       const lx = Math.max(8, Math.min(92, 50 + 38 * cos));
       const ly = Math.max(10, Math.min(90, 50 + 38 * sin));
       const tx = cos < -0.15 ? -15 : (cos > 0.15 ? -85 : -50);
       const ty = sin < -0.15 ? -20 : (sin > 0.15 ? -80 : -50);
-      const label = f.minha ? `Sua casa (${f.nome})` : f.nome;
+      const label = f.rotulo || f.nome;
       const detalhe = f.consumo > 0
-        ? `${num(f.consumo, 1)} ${kwhOuM3()} · ${num(f.pct, 0)}%`
-        : `${num(f.pct, 0)}% da fatura`;
+        ? `${num(f.consumo, 1)} ${un} · ${num(f.pct, 0)}%`
+        : `${num(f.pct, 0)}% ${pctDe || 'do total'}`;
       tipHtml = `<div class="mx-rosca-tip" style="left:${lx.toFixed(1)}%;top:${ly.toFixed(1)}%;transform:translate(${tx}%,${ty}%)">
         <strong>${esc(label)}</strong>
         <span>Valor: ${moeda(f.valor)}</span>
@@ -151,19 +152,88 @@
       </div>`;
     }
 
-    const centro = meu ? meu.valor : total;
-    return `<div class="mx-rosca-box">
-      <div class="mx-rosca" role="img" aria-label="${esc(meu ? 'Sua parte' : 'Total')} ${esc(moeda(centro))} de ${esc(moeda(total))}">
+    return `<div class="mx-rosca-box" data-rosca="${esc(chave)}">
+      <div class="mx-rosca" role="img" aria-label="${esc(centroTitulo)} ${esc(centroValor)}">
         <svg viewBox="-6 -6 112 112"><circle cx="50" cy="50" r="42" fill="none" stroke="#eef2f6" stroke-width="12" />${halos.join('')}${arcos}</svg>
-        <div class="centro"><small>${meu ? 'Sua parte' : 'Valor total'}</small><b>${moeda(centro)}</b>
-          ${meu ? `<small>de ${moeda(total)}</small>` : ''}</div>
+        <div class="centro"><small>${esc(centroTitulo)}</small><b>${esc(centroValor)}</b>
+          ${centroSub ? `<small>${esc(centroSub)}</small>` : ''}</div>
         ${tipHtml}
       </div>
       <ul class="mx-legenda">
-        ${fs.map((f, i) => `<li data-fatia="${i}" class="${[f.minha ? 'minha' : '', sel === i ? 'ativa' : ''].filter(Boolean).join(' ')}"><i style="background:${f.cor}"></i>
-          <span>${esc(f.minha ? `Sua casa (${f.nome})` : f.nome)}</span><b>${moeda(f.valor)}</b></li>`).join('')}
+        ${lista.map((f, i) => `<li data-fatia="${i}" class="${[f.minha ? 'minha' : '', sel === i ? 'ativa' : ''].filter(Boolean).join(' ')}"><i style="background:${f._cor}"></i>
+          <span>${esc(f.rotulo || f.nome)}</span><b>${moeda(f.valor)}</b></li>`).join('')}
       </ul>
     </div>`;
+  }
+
+  function rosca(r) {
+    const fs = fatias(r).map(f => ({ ...f, rotulo: f.minha ? `Sua casa (${f.nome})` : f.nome }));
+    const total = fs.reduce((a, f) => a + f.valor, 0);
+    const meu = fs.find(f => f.minha);
+    return renderRosca({
+      chave: 'home',
+      fs,
+      centroTitulo: meu ? 'Sua parte' : 'Valor total',
+      centroValor: moeda(meu ? meu.valor : total),
+      centroSub: meu ? `de ${moeda(total)}` : '',
+      un: kwhOuM3(),
+      pctDe: 'da fatura',
+    });
+  }
+
+  function roscaCarroFechada(f) {
+    if (!f || !f.casa2_valor) return '';
+    const totalV = Math.max(Number(f.casa2_valor) || 0, Number(f.carro_valor) || 0);
+    const carroV = Math.min(totalV, Number(f.carro_valor) || 0);
+    const casaV = Math.max(0, totalV - carroV);
+    const carroK = Number(f.carro_kwh) || 0;
+    const casaK = Math.max(0, (Number(f.casa2_kwh) || 0) - carroK);
+    return renderRosca({
+      chave: 'carroFechada',
+      fs: [
+        { nome: 'Só o carro', valor: carroV, consumo: carroK, minha: true },
+        { nome: 'Casa 2 (sem o carro)', valor: casaV, consumo: casaK },
+      ],
+      centroTitulo: 'Casa 2 (geral)',
+      centroValor: moeda(f.casa2_valor),
+      centroSub: `${num(f.casa2_kwh, 1)} kWh`,
+      un: 'kWh',
+      pctDe: 'da Casa 2',
+    });
+  }
+
+  function roscaCarroPeriodo(c) {
+    if (!c || !c.ok || !c.cargas || !c.cargas.length) return '';
+    const porDia = new Map();
+    c.cargas.forEach(k => {
+      const chaveDia = k.data || 'sem-data';
+      const cur = porDia.get(chaveDia) || { nome: k.data ? dataBR(k.data).slice(0, 5) : 'Recarga', valor: 0, consumo: 0 };
+      cur.valor += Number(k.valor) || 0;
+      cur.consumo += Number(k.kwh) || 0;
+      porDia.set(chaveDia, cur);
+    });
+    const ordenadas = Array.from(porDia.values());
+    let fs = ordenadas;
+    if (ordenadas.length > 5) {
+      const maiores = ordenadas.slice(0, 4);
+      const resto = ordenadas.slice(4).reduce((acc, x) => ({
+        nome: 'Demais dias',
+        valor: acc.valor + x.valor,
+        consumo: acc.consumo + x.consumo,
+      }), { nome: 'Demais dias', valor: 0, consumo: 0 });
+      fs = [...maiores, resto];
+    }
+    const tonsCarro = ['#0f766e', '#14b8a6', '#5eead4', '#5b6b7d', '#94a3b8'];
+    fs = fs.map((x, i) => ({ ...x, cor: tonsCarro[i % tonsCarro.length] }));
+    return renderRosca({
+      chave: 'carroDia',
+      fs,
+      centroTitulo: 'Só o carro',
+      centroValor: moeda(c.valor),
+      centroSub: `${num(c.kwh, 1)} kWh`,
+      un: 'kWh',
+      pctDe: 'das recargas',
+    });
   }
 
   function faixaPeriodo(r) {
@@ -373,7 +443,18 @@
   function telaCarro() {
     const c = ui.carro;
     let lista = '';
+    let cardFechada = '';
     if (c && c.ok) {
+      if (c.fechada && c.fechada.casa2_valor > 0) {
+        const gFechada = roscaCarroFechada(c.fechada);
+        if (gFechada) {
+          cardFechada = `<section class="mx-card">
+            <h2>Casa 2 × Carro</h2>
+            <p class="mx-sub" style="margin-top:4px">Conta fechada de ${dataBR(c.fechada.de)} a ${dataBR(c.fechada.ate)}</p>
+            ${gFechada}
+          </section>`;
+        }
+      }
       lista = c.cargas && c.cargas.length
         ? `<p class="mx-sec" style="margin-top:4px">Recargas do período</p>
            <ul class="mx-lista">${c.cargas.map(k => `<li><div class="mx-linha" style="grid-template-columns:10px 1fr auto auto;cursor:default">
@@ -384,6 +465,7 @@
            ${c.quantidade > c.cargas.length ? `<p class="mx-sub">Mostrando as ${c.cargas.length} mais recentes de ${c.quantidade}.</p>` : ''}`
         : '<div class="mx-card mx-vazio">Nenhuma recarga desde a última conta.</div>';
     }
+    const gDia = c && c.ok ? roscaCarroPeriodo(c) : '';
     const resumo = c && c.ok ? `
       <section class="mx-card">
         <div class="mx-total"><span>Gasto com recargas</span><b>${moeda(c.valor)}</b></div>
@@ -393,11 +475,14 @@
           <div><dt>Recargas</dt><dd>${c.quantidade}</dd></div>
           <div><dt>Preço médio</dt><dd>${c.tarifa_media ? moeda(c.tarifa_media) + '/kWh' : '—'}</dd></div>
         </dl>
-        <p class="mx-nota">Essa energia sai da tomada da Casa 2, então já entra no consumo da casa na próxima conta.</p>
+        ${gDia ? `<div class="mx-rosca-head"><h2>Recargas por dia</h2><p>Toque em uma curva para ver os detalhes</p></div>${gDia}` : ''}
+        <p class="mx-nota">${c.fechada
+          ? 'Essa energia sai da tomada da Casa 2, então já entra no consumo da casa na próxima conta.'
+          : 'Essa energia sai da tomada da Casa 2. Assim que a primeira conta do mês fechar, aparece acima o gráfico comparando Casa 2 (geral) × só do carro.'}</p>
       </section>` : cartaoCarroResumo();
     return `<div class="mx-corpo sem-faixa">
         <div><p class="mx-sec">Recargas do carro</p><p class="mx-sub">Lidas do Ganpo, desde a última conta de energia</p></div>
-        ${resumo}${lista}</div>`;
+        ${cardFechada}${resumo}${lista}</div>`;
   }
 
   // ---------------------------------------------------------------- moldura
@@ -436,7 +521,7 @@
 
   // ---------------------------------------------------------------- ações
   function ir(tela, extra) {
-    Object.assign(ui, extra || {}, { tela, fatia: null, barra: null });
+    Object.assign(ui, extra || {}, { tela, fatias: {}, barra: null });
     history.pushState({ mx: tela, servico: ui.servico, contaIdx: ui.contaIdx }, '');
     desenhar();
     window.scrollTo(0, 0);
@@ -445,16 +530,20 @@
   window.addEventListener('popstate', e => {
     const s = e.state || {};
     ui.tela = s.mx || 'home';
-    ui.fatia = null; ui.barra = null;
+    ui.fatias = {}; ui.barra = null;
     if (s.servico) ui.servico = s.servico;
     if (typeof s.contaIdx === 'number') ui.contaIdx = s.contaIdx;
     desenhar();
   });
 
-  function atualizarRosca(raiz) {
-    const box = raiz.querySelector('.mx-rosca-box');
-    const r = linhas()[0];
-    if (box && r) box.outerHTML = rosca(r);
+  function atualizarRosca(raiz, chave) {
+    const box = raiz.querySelector(`.mx-rosca-box[data-rosca="${chave}"]`);
+    if (!box) return;
+    let html = '';
+    if (chave === 'home' && linhas()[0]) html = rosca(linhas()[0]);
+    else if (chave === 'carroFechada' && ui.carro && ui.carro.fechada) html = roscaCarroFechada(ui.carro.fechada);
+    else if (chave === 'carroDia' && ui.carro) html = roscaCarroPeriodo(ui.carro);
+    if (html) box.outerHTML = html;
   }
 
   async function buscarCarro() {
@@ -504,9 +593,11 @@
 
     const fatiaEl = e.target.closest('[data-fatia]');
     if (fatiaEl) {
+      const box = fatiaEl.closest('[data-rosca]');
+      const chave = box ? box.dataset.rosca : 'home';
       const idx = Number(fatiaEl.dataset.fatia);
-      ui.fatia = ui.fatia === idx ? null : idx;
-      atualizarRosca(raiz);
+      ui.fatias[chave] = ui.fatias[chave] === idx ? null : idx;
+      atualizarRosca(raiz, chave);
       return;
     }
 
@@ -520,14 +611,19 @@
 
     const alvo = e.target.closest('button, a');
     if (!alvo || !raiz.contains(alvo)) {
-      if (ui.fatia !== null) { ui.fatia = null; atualizarRosca(raiz); }
+      Object.keys(ui.fatias).forEach(k => {
+        if (ui.fatias[k] !== null && ui.fatias[k] !== undefined) {
+          ui.fatias[k] = null;
+          atualizarRosca(raiz, k);
+        }
+      });
       return;
     }
     const d = alvo.dataset;
     if ('sair' in d) { window.sair && window.sair(); return; }
     if ('voltar' in d) { history.length > 1 ? history.back() : ir('home'); return; }
     if (d.servico) {
-      ui.servico = d.servico; ui.tela = 'home'; ui.contaIdx = 0; ui.extratoMax = 12; ui.fatia = null; ui.barra = null;
+      ui.servico = d.servico; ui.tela = 'home'; ui.contaIdx = 0; ui.extratoMax = 12; ui.fatias = {}; ui.barra = null;
       history.replaceState({ mx: 'home', servico: ui.servico }, '');
       if (window.state && d.servico !== 'carro') window.state.currentTab = d.servico;
       if (d.servico === 'carro' || d.servico === 'energia') buscarCarro();
@@ -541,7 +637,7 @@
     if ('compartilhar' in d) { compartilhar(); return; }
     if (d.medidor && window.state) {
       window.state.currentMeter = d.medidor;
-      ui.fatia = null; ui.barra = null;
+      ui.fatias = {}; ui.barra = null;
       if (typeof loadEnergia === 'function') loadEnergia().then(desenhar);
       desenhar(); return;
     }
