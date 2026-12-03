@@ -24,6 +24,8 @@
     meses: 6,
     extratoMax: 12,
     carro: null,        // null = não buscado; {carregando} | resposta da api
+    fatia: null,        // índice da fatia tocada na rosca
+    barra: null,        // índice do mês tocado nas barras
   };
 
   // ---------------------------------------------------------------- formatos
@@ -89,37 +91,79 @@
   const fixo = r => ui.servico === 'energia' ? Number(r.valor_dividido_igual) || 0 : 0;
 
   // ---------------------------------------------------------------- peças
+  function arcoPath(rad, a0, a1, cheia) {
+    if (cheia) {
+      return `M 50 ${50 - rad} A ${rad} ${rad} 0 1 1 50 ${50 + rad} A ${rad} ${rad} 0 1 1 50 ${50 - rad}`;
+    }
+    const x0 = 50 + rad * Math.cos(a0), y0 = 50 + rad * Math.sin(a0);
+    const x1 = 50 + rad * Math.cos(a1), y1 = 50 + rad * Math.sin(a1);
+    const big = (a1 - a0) > Math.PI ? 1 : 0;
+    return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${rad} ${rad} 0 ${big} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+  }
+
   function rosca(r) {
     const fs = fatias(r).filter(f => f.valor > 0.004);
     const total = fs.reduce((a, f) => a + f.valor, 0);
     const meu = fatias(r).find(f => f.minha);
-    const C = 2 * Math.PI * 42;
     const cinzas = ['#c9d3de', '#dde3ea', '#b7c3d0'];
-    let ofs = 0, ci = 0;
+    let ang = -Math.PI / 2, ci = 0;
     const cores = fs.map(f => f.minha ? 'var(--mx-accent)' : (meu ? cinzas[ci++ % cinzas.length] : null));
     // admin: sem fatia "minha", cada unidade ganha um tom do serviço
     const tons = ['var(--mx-accent)', 'var(--mx-accent-2)', '#5b6b7d', '#c9d3de'];
+    const sel = ui.fatia !== null && fs[ui.fatia] ? ui.fatia : null;
+    const halos = [];
     const arcos = fs.map((f, i) => {
       const cor = cores[i] || tons[i % tons.length];
-      const len = total > 0 ? (f.valor / total) * C : 0;
-      const gap = fs.length > 1 ? Math.min(3, len / 3) : 0;
-      const s = `<circle cx="50" cy="50" r="42" fill="none" stroke="${cor}" stroke-width="12"
-        stroke-dasharray="${Math.max(0, len - gap)} ${C}" stroke-dashoffset="${-ofs}" />`;
-      ofs += len;
+      const sweep = total > 0 ? (f.valor / total) * Math.PI * 2 : 0;
+      const cheia = fs.length === 1 || sweep >= Math.PI * 1.999;
+      const gap = !cheia ? Math.min(0.04, sweep * 0.25) : 0;
+      const a0 = ang + gap / 2;
+      const a1 = ang + sweep - gap / 2;
       f.cor = cor;
-      return s;
+      f.mid = ang + sweep / 2;
+      f.pct = total > 0 ? (f.valor / total) * 100 : 0;
+      ang += sweep;
+
+      const ativa = sel === i;
+      const cls = ['arco', sel !== null && !ativa ? 'dim' : ''].filter(Boolean).join(' ');
+      if (ativa) {
+        halos.push(`<path class="halo" d="${arcoPath(44, a0, a1, cheia)}" fill="none" stroke="${cor}" stroke-width="14" stroke-opacity="0.28" pointer-events="none" />`);
+      }
+      return `<path class="${cls}" data-fatia="${i}" d="${arcoPath(42, a0, a1, cheia)}" fill="none" stroke="${cor}" stroke-width="${ativa ? 13 : 12}" />`;
     }).join('');
+
+    let tipHtml = '';
+    if (sel !== null) {
+      const f = fs[sel];
+      const cos = Math.cos(f.mid), sin = Math.sin(f.mid);
+      const lx = Math.max(8, Math.min(92, 50 + 38 * cos));
+      const ly = Math.max(10, Math.min(90, 50 + 38 * sin));
+      const tx = cos < -0.15 ? -15 : (cos > 0.15 ? -85 : -50);
+      const ty = sin < -0.15 ? -20 : (sin > 0.15 ? -80 : -50);
+      const label = f.minha ? `Sua casa (${f.nome})` : f.nome;
+      const detalhe = f.consumo > 0
+        ? `${num(f.consumo, 1)} ${kwhOuM3()} · ${num(f.pct, 0)}%`
+        : `${num(f.pct, 0)}% da fatura`;
+      tipHtml = `<div class="mx-rosca-tip" style="left:${lx.toFixed(1)}%;top:${ly.toFixed(1)}%;transform:translate(${tx}%,${ty}%)">
+        <strong>${esc(label)}</strong>
+        <span>Valor: ${moeda(f.valor)}</span>
+        <small>${esc(detalhe)}</small>
+      </div>`;
+    }
+
     const centro = meu ? meu.valor : total;
-    return `
+    return `<div class="mx-rosca-box">
       <div class="mx-rosca" role="img" aria-label="${esc(meu ? 'Sua parte' : 'Total')} ${esc(moeda(centro))} de ${esc(moeda(total))}">
-        <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="none" stroke="#eef2f6" stroke-width="12" />${arcos}</svg>
+        <svg viewBox="-6 -6 112 112"><circle cx="50" cy="50" r="42" fill="none" stroke="#eef2f6" stroke-width="12" />${halos.join('')}${arcos}</svg>
         <div class="centro"><small>${meu ? 'Sua parte' : 'Valor total'}</small><b>${moeda(centro)}</b>
           ${meu ? `<small>de ${moeda(total)}</small>` : ''}</div>
+        ${tipHtml}
       </div>
       <ul class="mx-legenda">
-        ${fs.map(f => `<li class="${f.minha ? 'minha' : ''}"><i style="background:${f.cor}"></i>
+        ${fs.map((f, i) => `<li data-fatia="${i}" class="${[f.minha ? 'minha' : '', sel === i ? 'ativa' : ''].filter(Boolean).join(' ')}"><i style="background:${f.cor}"></i>
           <span>${esc(f.minha ? `Sua casa (${f.nome})` : f.nome)}</span><b>${moeda(f.valor)}</b></li>`).join('')}
-      </ul>`;
+      </ul>
+    </div>`;
   }
 
   function faixaPeriodo(r) {
@@ -293,6 +337,19 @@
         ? `<p class="mx-chip warn" style="margin-top:14px">${ico('trending_up')}Último mês ${num(dif, 0)}% acima da sua média</p>`
         : `<p class="mx-chip ok" style="margin-top:14px">${ico('trending_down')}Último mês ${num(-dif, 0)}% abaixo da sua média</p>`;
     }
+    const sel = ui.barra !== null && arr[ui.barra] ? ui.barra : null;
+    const tipBarra = sel !== null
+      ? `<div class="mx-barra-tip"><span><b>${mesRef(arr[sel].data_leitura)}</b> · ${num(cons[sel], 1)} ${un}</span><strong>Valor: ${moeda(vals[sel])}</strong></div>`
+      : '';
+    const barrasHtml = `<div class="mx-barras-box">
+          <div class="mx-barras" role="img" aria-label="Consumo por mês">
+            ${arr.map((r, i) => {
+              const cls = [i === arr.length - 1 ? 'atual' : '', sel === i ? 'sel' : '', sel !== null && sel !== i ? 'dim' : ''].filter(Boolean).join(' ');
+              return `<div data-barra="${i}" class="${cls}">
+              <em>${num(cons[i], 0)}</em><i style="height:${Math.max(3, (cons[i] / max) * 100)}%"></i>
+              <span>${mesCurto(r.data_leitura)}</span></div>`;
+            }).join('')}
+          </div>${tipBarra}</div>`;
     return `${cabecalhoInterno('Análise de consumo')}
       <div class="mx-corpo sem-faixa">
         <section class="mx-card">
@@ -302,11 +359,7 @@
               <button data-meses="6" class="${ui.meses === 6 ? 'on' : ''}">6 meses</button>
               <button data-meses="12" class="${ui.meses === 12 ? 'on' : ''}">1 ano</button></div>
           </div>
-          <div class="mx-barras" role="img" aria-label="Consumo por mês">
-            ${arr.map((r, i) => `<div class="${i === arr.length - 1 ? 'atual' : ''}">
-              <em>${num(cons[i], 0)}</em><i style="height:${Math.max(3, (cons[i] / max) * 100)}%"></i>
-              <span>${mesCurto(r.data_leitura)}</span></div>`).join('')}
-          </div>
+          ${barrasHtml}
           ${aviso}
           <div class="mx-num3">
             <div><small>Média</small><b>${num(media, 1)} ${un}</b></div>
@@ -383,7 +436,7 @@
 
   // ---------------------------------------------------------------- ações
   function ir(tela, extra) {
-    Object.assign(ui, extra || {}, { tela });
+    Object.assign(ui, extra || {}, { tela, fatia: null, barra: null });
     history.pushState({ mx: tela, servico: ui.servico, contaIdx: ui.contaIdx }, '');
     desenhar();
     window.scrollTo(0, 0);
@@ -392,10 +445,17 @@
   window.addEventListener('popstate', e => {
     const s = e.state || {};
     ui.tela = s.mx || 'home';
+    ui.fatia = null; ui.barra = null;
     if (s.servico) ui.servico = s.servico;
     if (typeof s.contaIdx === 'number') ui.contaIdx = s.contaIdx;
     desenhar();
   });
+
+  function atualizarRosca(raiz) {
+    const box = raiz.querySelector('.mx-rosca-box');
+    const r = linhas()[0];
+    if (box && r) box.outerHTML = rosca(r);
+  }
 
   async function buscarCarro() {
     if (!temCarro || (ui.carro && !ui.carro.erroRede)) return;
@@ -440,13 +500,34 @@
 
   document.addEventListener('click', e => {
     const raiz = document.getElementById('mx-app');
+    if (!raiz || !raiz.contains(e.target)) return;
+
+    const fatiaEl = e.target.closest('[data-fatia]');
+    if (fatiaEl) {
+      const idx = Number(fatiaEl.dataset.fatia);
+      ui.fatia = ui.fatia === idx ? null : idx;
+      atualizarRosca(raiz);
+      return;
+    }
+
+    const barraEl = e.target.closest('[data-barra]');
+    if (barraEl) {
+      const idx = Number(barraEl.dataset.barra);
+      ui.barra = ui.barra === idx ? null : idx;
+      desenhar();
+      return;
+    }
+
     const alvo = e.target.closest('button, a');
-    if (!raiz || !alvo || !raiz.contains(alvo)) return;
+    if (!alvo || !raiz.contains(alvo)) {
+      if (ui.fatia !== null) { ui.fatia = null; atualizarRosca(raiz); }
+      return;
+    }
     const d = alvo.dataset;
     if ('sair' in d) { window.sair && window.sair(); return; }
     if ('voltar' in d) { history.length > 1 ? history.back() : ir('home'); return; }
     if (d.servico) {
-      ui.servico = d.servico; ui.tela = 'home'; ui.contaIdx = 0; ui.extratoMax = 12;
+      ui.servico = d.servico; ui.tela = 'home'; ui.contaIdx = 0; ui.extratoMax = 12; ui.fatia = null; ui.barra = null;
       history.replaceState({ mx: 'home', servico: ui.servico }, '');
       if (window.state && d.servico !== 'carro') window.state.currentTab = d.servico;
       if (d.servico === 'carro' || d.servico === 'energia') buscarCarro();
@@ -456,10 +537,11 @@
     if (d.ir === 'carro') { ui.servico = 'carro'; ir('home'); buscarCarro(); return; }
     if (d.ir) { ir(d.ir); return; }
     if ('mais' in d) { ui.extratoMax += 12; desenhar(); return; }
-    if (d.meses) { ui.meses = Number(d.meses); desenhar(); return; }
+    if (d.meses) { ui.meses = Number(d.meses); ui.barra = null; desenhar(); return; }
     if ('compartilhar' in d) { compartilhar(); return; }
     if (d.medidor && window.state) {
       window.state.currentMeter = d.medidor;
+      ui.fatia = null; ui.barra = null;
       if (typeof loadEnergia === 'function') loadEnergia().then(desenhar);
       desenhar(); return;
     }
