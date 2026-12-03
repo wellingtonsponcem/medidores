@@ -837,7 +837,7 @@ function iaParaLancamento(array $l, ?string $perfil): array
             'interno' => sanitizar_numero($campos['interno'] ?? null),
             'interno2' => null,
             'fatura' => sanitizar_numero($campos['fatura'] ?? null) ?? 0,
-            'ref1' => $ant ? (float) ($ant['leitura_interno_anterior_ref'] ?? $ant['leitura_interno'] ?? 0) : null,
+            'ref1' => energia_base_anterior($ant)['interno_ref'],
             'ref2' => null,
             'origem' => 'texto',
         ],

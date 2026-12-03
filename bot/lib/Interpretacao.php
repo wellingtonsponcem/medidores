@@ -160,7 +160,7 @@ class Interpretacao
                     'interno2' => null,
                     'fatura' => $fatura !== null ? sanitizar_numero($fatura) : 0,
                     'fixo' => $fixo !== null && $local === 'rua_inhambu' ? (float) sanitizar_numero($fixo) : 0.0,
-                    'ref1' => $ant ? (float) ($ant['leitura_interno_anterior_ref'] ?? $ant['leitura_interno'] ?? 0) : null,
+                    'ref1' => energia_base_anterior($ant)['interno_ref'],
                     'ref2' => null,
                     'origem' => 'texto',
                 ],
