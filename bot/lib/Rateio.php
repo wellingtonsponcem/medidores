@@ -108,6 +108,32 @@ function rateio_agua(array $atual, array $anterior): array
 }
 
 /**
+ * Base do cálculo da PRÓXIMA leitura de energia: o que os relógios marcavam na
+ * última leitura gravada.
+ *
+ * `leitura_interno_anterior_ref` de uma linha é a base DAQUELA linha (a leitura
+ * do mês antes dela), não a leitura dela. Usar essa coluna como base da leitura
+ * nova volta dois meses: em 12/2026 o bot fez 5426 - 5019 = 407 kWh para a
+ * Casa 2, quando o certo era 5426 - 5202 = 224 kWh. A view vw_energia_rateio e
+ * o painel (que preenche "Ant1" com latestRow.leitura_interno) usam a leitura.
+ *
+ * @param array|null $ultima linha mais recente de consumo_energia do local
+ * @return array{interno_ref: ?float, interno2_ref: ?float}
+ */
+function energia_base_anterior(?array $ultima): array
+{
+    if (!$ultima) {
+        return ['interno_ref' => null, 'interno2_ref' => null];
+    }
+    $i1 = $ultima['leitura_interno'] ?? null;
+    $i2 = $ultima['leitura_interno_2'] ?? null;
+    return [
+        'interno_ref' => $i1 !== null && $i1 !== '' ? (float) $i1 : null,
+        'interno2_ref' => $i2 !== null && $i2 !== '' ? (float) $i2 : null,
+    ];
+}
+
+/**
  * Rateio de energia. O que sobra depois do submedidor interno vira o externo —
  * mesma regra da view, que é assim porque o que a concessionária fatura é o
  * total, e não a soma dos dois relógios.

@@ -198,10 +198,7 @@ class Pendencia
             return conferir_agua($d, $ref, $r);
         }
 
-        $ref = [
-            'interno_ref' => $anterior['leitura_interno_anterior_ref'] ?? $anterior['leitura_interno'] ?? 0,
-            'interno2_ref' => $anterior['leitura_interno_2_anterior_ref'] ?? $anterior['leitura_interno_2'] ?? null,
-        ];
+        $ref = self::baseEnergia($d, $anterior ?: null);
         // os avisos do OCR (relógio velho, endereço trocado) eram guardados mas
         // nunca chegavam à mensagem — quem confirmava não os via
         return array_values(array_unique(array_merge(conferir_energia($d, $ref, $r), $d['avisos_ocr'] ?? [])));
@@ -225,10 +222,24 @@ class Pendencia
         }
         $local = $d['local'] ?? 'rua_inhambu';
         $ant = Banco::ultimaEnergiaBruta($local);
-        return rateio_energia($d, [
-            'interno_ref' => $ant['leitura_interno_anterior_ref'] ?? $ant['leitura_interno'] ?? 0,
-            'interno2_ref' => $ant['leitura_interno_2_anterior_ref'] ?? $ant['leitura_interno_2'] ?? null,
-        ], $local);
+        return rateio_energia($d, self::baseEnergia($d, $ant ?: null), $local);
+    }
+
+    /**
+     * Base do rateio de energia na prévia. Usa a referência que vai ser gravada
+     * junto (ref1/ref2), porque é ela que a view usa depois; sem ela, a última
+     * leitura gravada. Nunca a referência anterior da última linha, que é a
+     * base do mês passado (ver energia_base_anterior).
+     */
+    private static function baseEnergia(array $d, ?array $ultima): array
+    {
+        $base = energia_base_anterior($ultima);
+        $ref1 = $d['ref1'] ?? null;
+        $ref2 = $d['ref2'] ?? null;
+        return [
+            'interno_ref' => $ref1 !== null && $ref1 !== '' ? (float) $ref1 : ($base['interno_ref'] ?? 0.0),
+            'interno2_ref' => $ref2 !== null && $ref2 !== '' ? (float) $ref2 : $base['interno2_ref'],
+        ];
     }
 
     /**

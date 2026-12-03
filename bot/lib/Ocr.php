@@ -603,7 +603,7 @@ Retorne os dados estritamente em formato JSON para integração de sistema:
             'fixo' => $local === 'rua_inhambu'
                 ? round((float) sanitizar_numero($v['iluminacaoPublica'] ?? 0) + (float) sanitizar_numero($v['multasJuros'] ?? 0), 2)
                 : 0.0,
-            'ref1' => $ant ? (float) $ant['leitura_interno'] : null,
+            'ref1' => energia_base_anterior($ant)['interno_ref'],
             'ref2' => null,
             'origem' => 'foto',
             'avisos_ocr' => [],
@@ -629,7 +629,7 @@ Retorne os dados estritamente em formato JSON para integração de sistema:
                 $payload['avisos_ocr'][] = $watLoja['aviso'];
             }
 
-            $payload['ref1'] = $ant ? (float) ($ant['leitura_interno_anterior_ref'] ?? $ant['leitura_interno'] ?? 0) : null;
+            $payload['ref1'] = energia_base_anterior($ant)['interno_ref'];
             if (empty($payload['interno2'])) {
                 $payload['avisos_ocr'][] = 'Não li o relógio da Loja 02 — o valor dela sai por diferença do total.';
             }
