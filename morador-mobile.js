@@ -163,6 +163,18 @@
       <button data-medidor="av_brasil" class="${m === 'av_brasil' ? 'on' : ''}">Av. Brasil</button></div>`;
   }
 
+  // Sem conta nenhuma: para o admin é medidor vazio; para o morador, quase
+  // sempre é quem acabou de chegar (as contas de antes ficam com o anterior).
+  function vazioSemContas() {
+    if (ehAdmin) return '<div class="mx-vazio">Ainda não há contas lançadas aqui.</div>';
+    const servico = ui.servico === 'agua' ? 'água' : 'energia';
+    // a data da última conta da energia vem junto das recargas do carro
+    const ultima = ui.servico === 'energia' && ui.carro && ui.carro.de ? ui.carro.de : null;
+    const quando = ultima ? ` A próxima leitura deve chegar por volta de ${somaDias(ultima, CICLO_DIAS)}.` : '';
+    return `<div class="mx-vazio"><b>Sua primeira conta de ${servico} ainda não chegou.</b>
+      <p>Aqui aparecem só as contas lidas depois que você entrou na casa; as anteriores ficam com quem morava antes.${quando}</p></div>`;
+  }
+
   // ---------------------------------------------------------------- telas
   function telaHome() {
     const arr = linhas();
@@ -170,7 +182,7 @@
       const carregando = !window.state || window.__mxEspera;
       return `<div class="mx-corpo sem-faixa">${seletorMedidor()}<section class="mx-card">
         ${carregando ? '<div class="mx-esq" style="width:60%"></div><div class="mx-esq" style="margin-top:12px"></div>' :
-          '<div class="mx-vazio">Ainda não há contas lançadas aqui.</div>'}</section>
+          vazioSemContas()}</section>
         ${ui.servico === 'energia' && temCarro ? cartaoCarroResumo() : ''}</div>`;
     }
     const r = arr[0];
@@ -455,6 +467,9 @@
 
   // ---------------------------------------------------------------- partida
   function iniciar() {
+    // o CSS usa estas marcas para tirar o botão "Modo Dev" de cima da navegação
+    document.body.classList.add('mx-ativo');
+    if (!ehAdmin) document.body.classList.add('mx-morador');
     history.replaceState({ mx: 'home', servico: ui.servico }, '');
     window.__mxEspera = true;
     desenhar();

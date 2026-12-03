@@ -172,3 +172,12 @@
 .mx-nav button.on .mx-ico { font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24; }
 
 #mx-app :focus-visible { outline: 2px solid var(--mx-blue); outline-offset: 2px; }
+
+/* ---------- botão "Modo Dev" ----------
+   Ele fica fixo no canto de baixo e tampava a última aba da navegação.
+   Morador não usa simulação: some. Admin: sobe para cima da barra. */
+@media (max-width: 767px) {
+  body.mx-morador #dev-mode-trigger { display: none !important; }
+  body.mx-ativo #dev-mode-trigger { bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important; }
+}
+.mx-vazio p { margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: var(--mx-muted); }
