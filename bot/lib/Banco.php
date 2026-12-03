@@ -482,6 +482,24 @@ class Banco
         return self::pdo()->query('SELECT * FROM usuarios ORDER BY perfil, nome')->fetchAll();
     }
 
+    /** Verdadeiro se existe usuário ativo com este login (usado no roteamento do /senha). */
+    public static function existeUsuario(string $nome): bool
+    {
+        $alvo = strtolower(trim($nome));
+        if ($alvo === '') {
+            return false;
+        }
+        foreach (self::usuarios() as $u) {
+            if ((int) ($u['ativo'] ?? 1) === 0) {
+                continue;
+            }
+            if (strtolower(trim((string) ($u['nome'] ?? ''))) === $alvo) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** @return array|null */
     public static function usuarioPorNomeESenha(string $nome, string $senha): ?array
     {

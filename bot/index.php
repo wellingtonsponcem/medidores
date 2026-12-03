@@ -317,9 +317,15 @@ function aoComando(int $chatId, array $m, string $texto): void
         case 'trocarsenha':
         case 'resetarsenha':
         case 'redefinir':
-            // sem argumentos: a pessoa troca a própria senha; com usuário e senha: o admin redefine a de outro
-            if ($args === [] || in_array($comando, ['minhasenha', 'trocarsenha'], true)) {
-                Telegram::enviarMensagem($chatId, TrocaSenha::iniciar($chatId));
+            $respSenha = TrocaSenha::tratarComando(
+                $chatId,
+                $comando,
+                $args,
+                (int) ($m['message_id'] ?? 0),
+                ehAdmin($chatId)
+            );
+            if ($respSenha !== null) {
+                Telegram::enviarMensagem($chatId, $respSenha);
                 return;
             }
             cmdRedefinirSenha($chatId, $args);

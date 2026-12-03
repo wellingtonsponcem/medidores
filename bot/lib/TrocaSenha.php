@@ -16,14 +16,43 @@ class TrocaSenha
     public const MIN = 6;
     public const MAX = 72; // limite do bcrypt
 
-    /** Resposta ao /senha sem argumentos. */
-    public static function iniciar(int $chatId): string
+    /**
+     * Decide entre trocar a própria senha e redefinir a de outro usuário (admin).
+     *
+     * Devolve a resposta pronta quando trata da própria senha (incluindo
+     * `/senha novasenha`), ou null quando o admin pediu para redefinir a de
+     * outra pessoa (`/senha usuario novasenha`).
+     */
+    public static function tratarComando(int $chatId, string $comando, array $args, int $mensagemId, bool $ehAdmin): ?string
     {
+        if ($args === []) {
+            return self::iniciar($chatId);
+        }
+        if (in_array($comando, ['minhasenha', 'trocarsenha'], true) || !$ehAdmin) {
+            return self::iniciar($chatId, implode(' ', $args), $mensagemId);
+        }
+        // Admin com 1 argumento: se não é nome de usuário, é a própria senha nova
+        if (count($args) === 1 && !Banco::existeUsuario((string) $args[0])) {
+            return self::iniciar($chatId, (string) $args[0], $mensagemId);
+        }
+        return null;
+    }
+
+    /** Resposta ao /senha sem argumentos (ou já com a nova senha na frente). */
+    public static function iniciar(int $chatId, ?string $senhaInicial = null, int $mensagemId = 0): string
+    {
+        if ($senhaInicial !== null && $mensagemId > 0) {
+            // a senha veio junto do comando na mesma mensagem — apaga logo
+            Telegram::apagarMensagem($chatId, $mensagemId);
+        }
         $u = Banco::usuarioDoChat($chatId);
         if ($u === null) {
             return "Não sei qual usuário do cadastro é este aparelho.\n\n"
                 . "Vincule de novo com `/vincular seu_usuario sua_senha` e depois envie /senha.\n"
                 . "Se não souber a senha, peça ao administrador um `/convite`.";
+        }
+        if ($senhaInicial !== null) {
+            return self::processarPrimeiraSenha($chatId, $u, $senhaInicial, true);
         }
         Conversa::definir($chatId, self::ESTADO, ['usuario_id' => (string) $u['id'], 'passo' => 1]);
         return "🔐 *Trocar a senha de " . ucfirst((string) $u['nome']) . "*\n\n"
@@ -61,16 +90,7 @@ class TrocaSenha
         }
 
         if ((int) ($p['passo'] ?? 1) === 1) {
-            $erro = self::problema($texto, (string) $u['nome']);
-            if ($erro !== null) {
-                return "⚠️ {$erro}\n\nEnvie outra senha, ou *cancelar*.";
-            }
-            Conversa::definir($chatId, self::ESTADO, [
-                'usuario_id' => $usuarioId,
-                'passo' => 2,
-                'hash' => Acesso::gerarHash($texto),
-            ]);
-            return "Agora envie a mesma senha de novo, para confirmar.";
+            return self::processarPrimeiraSenha($chatId, $u, $texto, false);
         }
 
         if (!password_verify($texto, (string) ($p['hash'] ?? ''))) {
@@ -109,5 +129,28 @@ class TrocaSenha
             return 'A senha não pode ser igual ao nome de usuário.';
         }
         return null;
+    }
+
+    /** Valida a primeira senha, guarda o hash e pede a confirmação. */
+    private static function processarPrimeiraSenha(int $chatId, array $u, string $senha, bool $prefixoTitulo): string
+    {
+        $usuarioId = (string) $u['id'];
+        $titulo = $prefixoTitulo ? "🔐 *Trocar a senha de " . ucfirst((string) $u['nome']) . "*\n\n" : '';
+        $erro = self::problema($senha, (string) $u['nome']);
+        if ($erro !== null) {
+            if ($prefixoTitulo) {
+                Conversa::definir($chatId, self::ESTADO, ['usuario_id' => $usuarioId, 'passo' => 1]);
+            }
+            return $titulo . "⚠️ {$erro}\n\nEnvie outra senha, ou *cancelar*.";
+        }
+        Conversa::definir($chatId, self::ESTADO, [
+            'usuario_id' => $usuarioId,
+            'passo' => 2,
+            'hash' => Acesso::gerarHash($senha),
+        ]);
+        if ($prefixoTitulo) {
+            return $titulo . "Apaguei a mensagem com a senha.\nAgora envie a mesma senha de novo, para confirmar (ou *cancelar*).";
+        }
+        return "Agora envie a mesma senha de novo, para confirmar.";
     }
 }

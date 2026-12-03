@@ -106,4 +106,34 @@ $pdo->tabelas['telegram_chats'] = [];
 Banco::vincularChat(30, 3, 'W', 'casa2', 'u-wel');
 igual(Banco::usuarioDoChat(30)['nome'], 'wellington2', 'casa2 com Mirian inativa: é o Wellington');
 
+// ---- /senha já levando a senha na frente (/senha 33180724) ----
+Banco::vincularChat(40, 4, 'Wellington', 'admin', 'u-adm');
+$apagadas = [];
+$r = TrocaSenha::tratarComando(40, 'senha', ['33180724'], 701, true);
+ok($r !== null && strpos($r, 'Apaguei') !== false && strpos($r, 'confirmar') !== false,
+    'admin com /senha 33180724 troca a própria senha sem pedir usuário');
+igual($apagadas, [701], 'mensagem /senha 33180724 foi apagada');
+igual(Conversa::ler(40)['payload']['passo'], 2, 'avança direto para a confirmação');
+$r = TrocaSenha::responder(40, '33180724', 702);
+ok(strpos($r, 'Senha trocada') !== false && strpos($r, '`wellington`') !== false, 'confirma e troca a senha do admin');
+ok(password_verify('33180724', $senhaDe('u-adm')['senha']), 'senha do admin gravada');
+
+// admin com nome de usuário ativo: cai no fluxo de redefinir o outro
+igual(TrocaSenha::tratarComando(40, 'senha', ['rose'], 703, true), null, 'admin com /senha rose vai para redefinicao de terceiro');
+igual(TrocaSenha::tratarComando(40, 'senha', ['rose', 'nova123'], 704, true), null, 'admin com 2 args redefine o outro');
+
+// morador com /senha minha nova senha (inclusive com espaços): troca a própria senha
+Banco::vincularChat(50, 5, 'Rose', 'casa1', 'u-ros');
+$apagadas = [];
+$r = TrocaSenha::tratarComando(50, 'senha', ['casa', '2026', 'ok'], 801, false);
+ok($r !== null && strpos($r, 'confirmar') !== false, 'morador com /senha + frase troca a própria senha');
+igual($apagadas, [801], 'mensagem /senha do morador foi apagada');
+
+// /senha com senha curta na frente recusa sem sair do passo 1 e apaga a mensagem
+$apagadas = [];
+$r = TrocaSenha::tratarComando(50, 'senha', ['123'], 802, false);
+ok($r !== null && strpos($r, 'pelo menos 6') !== false, 'recusa senha curta passada junto do comando');
+igual($apagadas, [802], 'apaga até quando é curta');
+igual(Conversa::ler(50)['payload']['passo'], 1, 'fica esperando senha válida no passo 1');
+
 encerrarTeste();
