@@ -105,6 +105,57 @@ class Telegram
     }
 
     /**
+     * Envia uma foto gerada em memória (PNG) ou reaproveita um file_id já
+     * enviado. Devolve o file_id para o próximo destinatário não subir a mesma
+     * imagem de novo.
+     *
+     * @param string $png bytes do PNG, ou '' quando $fileId é informado
+     * @return array{ok:bool, file_id:?string, descricao?:string}
+     */
+    public static function enviarFotoGerada($chatId, string $png, ?string $legenda = null, ?string $fileId = null): array
+    {
+        $token = self::token();
+        if ($token === null) {
+            return ['ok' => false, 'file_id' => null, 'descricao' => 'TELEGRAM_BOT_TOKEN ausente'];
+        }
+        $tentar = function (?string $parseMode) use ($chatId, $png, $legenda, $fileId, $token): array {
+            if ($fileId !== null) {
+                $payload = ['chat_id' => $chatId, 'photo' => $fileId];
+                if ($legenda !== null) {
+                    $payload['caption'] = $legenda;
+                    if ($parseMode !== null) {
+                        $payload['parse_mode'] = $parseMode;
+                    }
+                }
+                return self::chamar('sendPhoto', $payload);
+            }
+            $campos = ['chat_id' => (string) $chatId];
+            if ($legenda !== null) {
+                $campos['caption'] = $legenda;
+                if ($parseMode !== null) {
+                    $campos['parse_mode'] = $parseMode;
+                }
+            }
+            $res = Http::postArquivo(self::$base . '/bot' . $token . '/sendPhoto', $campos, 'photo', $png, 'rateio.png', 'image/png');
+            $json = json_decode($res['corpo'], true);
+            if (!is_array($json)) {
+                return ['ok' => false, 'descricao' => 'Resposta inválida do Telegram'];
+            }
+            $json['resultado'] = $json['result'] ?? null;
+            $json['descricao'] = $json['description'] ?? null;
+            return $json;
+        };
+        $r = $tentar('Markdown');
+        if (empty($r['ok']) && $legenda !== null) {
+            // legenda com Markdown quebrado: manda sem formatação
+            $r = $tentar(null);
+        }
+        $fotos = $r['resultado']['photo'] ?? [];
+        $id = is_array($fotos) && $fotos ? (string) (end($fotos)['file_id'] ?? '') : '';
+        return ['ok' => !empty($r['ok']), 'file_id' => $id !== '' ? $id : null, 'descricao' => $r['descricao'] ?? null];
+    }
+
+    /**
      * Envia um documento / arquivo sem compressão (URL ou caminho relativo).
      *
      * @return array{ok:bool, resultado?:array, descricao?:string, status?:int}
@@ -156,6 +207,16 @@ class Telegram
     }
 
     /** Mostra ao usuário que o bot está digitando enquanto processa. */
+    /** Apaga uma mensagem do chat (no privado, o bot pode apagar a do usuário). */
+    public static function apagarMensagem($chatId, int $mensagemId): bool
+    {
+        if ($mensagemId <= 0) {
+            return false;
+        }
+        $r = self::chamar('deleteMessage', ['chat_id' => $chatId, 'message_id' => $mensagemId]);
+        return !empty($r['ok']);
+    }
+
     public static function acaoChat($chatId, string $acao = 'typing'): void
     {
         self::chamar('sendChatAction', ['chat_id' => $chatId, 'action' => $acao]);

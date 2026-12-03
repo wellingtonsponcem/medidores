@@ -18,6 +18,8 @@ class PdoFalso
     /** log de tudo que passou por aqui, para os testes conferirem */
     public array $log = [];
     public int $falhasForçadas = 0;
+    /** usuario_id de cada DELETE FROM api_sessoes */
+    public array $sessoesEncerradas = [];
     private bool $emTransacao = false;
     private $snapshot = null;
 
@@ -248,6 +250,7 @@ class PdoFalsoStatement
                 'user_id' => $params[':u'] ?? null,
                 'nome' => $params[':n'] ?? null,
                 'perfil' => $params[':p'] ?? null,
+                'usuario_id' => $params[':uid'] ?? null,
                 'vinculado_em' => date('Y-m-d H:i:s'),
                 'ultimo_uso' => date('Y-m-d H:i:s'),
             ];
@@ -291,12 +294,12 @@ class PdoFalsoStatement
 
         // ---------------- leituras ----------------
 
-        if (preg_match('/^SELECT \* FROM (consumo_agua|vw_agua_rateio) ORDER BY data_leitura DESC LIMIT 1$/', $this->sql, $m)) {
-            $this->filtrarOrdenarELimitar($m[1], [], 1);
+        if (preg_match('/^SELECT \* FROM (consumo_agua|vw_agua_rateio) ORDER BY data_leitura DESC LIMIT (\d+)$/', $this->sql, $m)) {
+            $this->filtrarOrdenarELimitar($m[1], [], (int) $m[2]);
             return true;
         }
-        if (preg_match('/^SELECT \* FROM (consumo_energia|vw_energia_rateio) WHERE local_medidor = :l ORDER BY data_leitura DESC LIMIT 1$/', $this->sql, $m)) {
-            $this->filtrarOrdenarELimitar($m[1], ['local_medidor' => $params[':l']], 1);
+        if (preg_match('/^SELECT \* FROM (consumo_energia|vw_energia_rateio) WHERE local_medidor = :l ORDER BY data_leitura DESC LIMIT (\d+)$/', $this->sql, $m)) {
+            $this->filtrarOrdenarELimitar($m[1], ['local_medidor' => $params[':l']], (int) $m[2]);
             return true;
         }
         if (preg_match('/^SELECT \* FROM pendencias WHERE id = :id LIMIT 1$/', $this->sql)) {
@@ -363,6 +366,40 @@ class PdoFalsoStatement
                 }
             }
             unset($u);
+            return true;
+        }
+        if ($this->sql === 'SELECT * FROM usuarios WHERE id = :id AND ativo = 1 LIMIT 1') {
+            $this->linhas = array_values(array_filter($this->pdo->tabelas['usuarios'],
+                fn($u) => (string) $u['id'] === (string) $params[':id'] && (int) $u['ativo'] === 1));
+            return true;
+        }
+        if ($this->sql === 'SELECT * FROM usuarios WHERE perfil = :p AND ativo = 1') {
+            $this->linhas = array_values(array_filter($this->pdo->tabelas['usuarios'],
+                fn($u) => (string) $u['perfil'] === (string) $params[':p'] && (int) $u['ativo'] === 1));
+            return true;
+        }
+        if ($this->sql === 'UPDATE telegram_chats SET usuario_id = :u WHERE chat_id = :c') {
+            foreach ($this->pdo->tabelas['telegram_chats'] as $i => $c) {
+                if ((int) $c['chat_id'] === (int) $params[':c']) {
+                    $this->pdo->tabelas['telegram_chats'][$i]['usuario_id'] = $params[':u'];
+                    $this->afetadas = 1;
+                }
+            }
+            return true;
+        }
+        if ($this->sql === 'UPDATE usuarios SET senha = :s, senha_alterada = 1 WHERE id = :id AND ativo = 1') {
+            foreach ($this->pdo->tabelas['usuarios'] as &$u) {
+                if ((string) $u['id'] === (string) $params[':id'] && (int) $u['ativo'] === 1) {
+                    $u['senha'] = $params[':s'];
+                    $u['senha_alterada'] = 1;
+                    $this->afetadas++;
+                }
+            }
+            unset($u);
+            return true;
+        }
+        if ($this->sql === 'DELETE FROM api_sessoes WHERE usuario_id = :u') {
+            $this->pdo->sessoesEncerradas[] = $params[':u'];
             return true;
         }
         if (stripos($this->sql, 'SELECT * FROM usuarios ORDER BY perfil, nome') === 0) {

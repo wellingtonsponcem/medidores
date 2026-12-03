@@ -12,6 +12,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 require_once __DIR__ . '/db_config.php';
 require_once __DIR__ . '/bot/lib/Acesso.php';
+require_once __DIR__ . '/bot/lib/Http.php';
+require_once __DIR__ . '/bot/lib/Ganpo.php';
 
 try {
     $dsn = "mysql:host=" . DB_HOST . ";port=" . DB_PORT . ";dbname=" . DB_NAME . ";charset=utf8mb4";
@@ -86,6 +88,16 @@ if ($action === 'change_password') {
     // quem tinha a senha antiga e um token aberto perde o acesso
     Acesso::encerrarSessoesDoUsuario($pdo, (string) $usuario['id'], $token);
     echo json_encode(["data" => true, "error" => null]);
+    exit;
+}
+
+// Recargas do carro na Casa 2 (Ganpo). Só o dono do carro e o admin; o token
+// do Ganpo fica no servidor e o navegador recebe só o resumo.
+if ($action === 'energia_carro') {
+    if (!Ganpo::podeVer($usuario)) {
+        negar(403, "Sem acesso às recargas do carro");
+    }
+    echo json_encode(["data" => Ganpo::resumo($pdo, date('Y-m-d')), "error" => null]);
     exit;
 }
 
@@ -185,6 +197,22 @@ if ($action === 'set_gemini_key') {
     } catch(Exception $e) {
         echo json_encode(["error" => "Erro ao salvar chave no banco: " . $e->getMessage()]);
     }
+    exit;
+}
+
+// Token de leitura do Ganpo: entra pelo painel admin e nunca sai
+if ($action === 'set_ganpo_token') {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        negar(405, "Use POST");
+    }
+    $body = json_decode(file_get_contents('php://input'), true);
+    $tok = trim((string) ($body['token'] ?? ''));
+    if ($tok === '' || strlen($tok) > 500 || preg_match('/\s/', $tok)) {
+        negar(400, "Token inválido");
+    }
+    $stmt = $pdo->prepare("REPLACE INTO app_secrets (name, value) VALUES (:n, :v)");
+    $stmt->execute([':n' => Ganpo::SEGREDO, ':v' => $tok]);
+    echo json_encode(["data" => true, "error" => null]);
     exit;
 }
 
@@ -338,6 +366,12 @@ switch ($method) {
             $sql .= " AND `$col` = :filter_$i";
             $params["filter_$i"] = $val;
             $i++;
+        }
+        // morador novo não vê as contas do morador anterior da casa
+        $inicio = Acesso::inicioDoMorador($usuario, $table);
+        if ($inicio !== null) {
+            $sql .= " AND `data_leitura` > :inicio_morador";
+            $params['inicio_morador'] = $inicio;
         }
 
         if (count($orders) > 0) {

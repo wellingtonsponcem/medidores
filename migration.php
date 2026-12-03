@@ -35,6 +35,8 @@ try {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;",
 
         "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ativo TINYINT(1) DEFAULT 1;",
+        // dia em que o morador entrou na casa: só vê contas lidas depois dele
+        "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS inicio_em DATE NULL;",
 
         "CREATE TABLE IF NOT EXISTS consumo_agua (
             id VARCHAR(50) PRIMARY KEY,
@@ -79,6 +81,12 @@ try {
 
     foreach ($queries as $q) {
         $pdo->exec($q);
+    }
+    // qual pessoa do cadastro é cada chat do bot (o perfil admin/loja2 tem duas).
+    // A tabela nasce no bot; numa instalação nova ela já vem com a coluna.
+    try {
+        $pdo->exec("ALTER TABLE telegram_chats ADD COLUMN IF NOT EXISTS usuario_id VARCHAR(36) NULL");
+    } catch (Exception $e) {
     }
     echo "<p style='color:green;'>✅ Estrutura de tabelas criada/verificada com sucesso.</p>";
 } catch (Exception $e) {

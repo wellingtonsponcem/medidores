@@ -97,6 +97,22 @@ class Acesso
         return $metodo === 'GET' && in_array($tabela, self::TABELAS_MORADOR, true);
     }
 
+    /**
+     * Data a partir da qual o morador vê as contas da casa (exclusiva), ou null.
+     *
+     * Quando a casa troca de morador, quem chega não vê as contas do anterior:
+     * usuarios.inicio_em guarda o dia da troca, e só contas lidas DEPOIS dele
+     * aparecem. Admin vê tudo.
+     */
+    public static function inicioDoMorador(?array $usuario, string $tabela): ?string
+    {
+        if ($usuario === null || ($usuario['perfil'] ?? '') === 'admin' || !in_array($tabela, self::TABELAS_MORADOR, true)) {
+            return null;
+        }
+        $d = substr(trim((string) ($usuario['inicio_em'] ?? '')), 0, 10);
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) ? $d : null;
+    }
+
     /** Linha de usuário sem a senha — nem o hash sai do servidor. */
     public static function usuarioPublico(array $u): array
     {

@@ -32,6 +32,35 @@ class Http
         return self::enviar($url, $opcoes);
     }
 
+    /**
+     * POST multipart/form-data com um arquivo em memória (ex.: PNG gerado na hora).
+     *
+     * O corpo é montado à mão para servir tanto ao curl quanto ao fallback de
+     * streams, e para o transporte de teste enxergar exatamente o que sairia.
+     *
+     * @param array<string,string> $campos
+     * @return array{status:int, corpo:string}
+     */
+    public static function postArquivo(string $url, array $campos, string $campoArquivo, string $bytes,
+        string $nomeArquivo, string $tipo, int $timeout = 60): array
+    {
+        $limite = '----dmeter' . bin2hex(random_bytes(8));
+        $crlf = "\r\n";
+        $corpo = '';
+        foreach ($campos as $nome => $valor) {
+            $corpo .= "--{$limite}{$crlf}Content-Disposition: form-data; name=\"{$nome}\"{$crlf}{$crlf}{$valor}{$crlf}";
+        }
+        $corpo .= "--{$limite}{$crlf}Content-Disposition: form-data; name=\"{$campoArquivo}\"; filename=\"{$nomeArquivo}\"{$crlf}"
+            . "Content-Type: {$tipo}{$crlf}{$crlf}{$bytes}{$crlf}--{$limite}--{$crlf}";
+        return self::enviar($url, [
+            'metodo' => 'POST',
+            'corpo' => $corpo,
+            'headers' => ['Content-Type: multipart/form-data; boundary=' . $limite],
+            'timeout' => $timeout,
+            'arquivo' => ['campo' => $campoArquivo, 'nome' => $nomeArquivo, 'bytes' => strlen($bytes), 'campos' => $campos],
+        ]);
+    }
+
     /** GET simples. */
     public static function get(string $url, array $headers = [], int $timeout = 60): array
     {

@@ -32,6 +32,14 @@ ok(!Acesso::podeAcessar('casa1', 'vw_agua_rateio', 'DELETE'), 'morador não apag
 ok(Acesso::podeAcessar('admin', 'usuarios', 'POST'), 'admin cria usuário');
 ok(Acesso::podeAcessar('admin', 'consumo_energia', 'DELETE'), 'admin apaga leitura');
 ok(!Acesso::podeAcessar('admin', 'vw_agua_rateio', 'PUT'), 'view não aceita escrita nem do admin');
+
+// morador novo da casa só vê as contas lidas depois que entrou
+igual(Acesso::inicioDoMorador(['perfil' => 'casa2', 'inicio_em' => '2026-11-27'], 'vw_agua_rateio'), '2026-11-27', 'Wellington vê só depois de 27/11');
+igual(Acesso::inicioDoMorador(['perfil' => 'casa2', 'inicio_em' => '2026-11-27 00:00:00'], 'vw_energia_rateio'), '2026-11-27', 'aceita data com hora');
+igual(Acesso::inicioDoMorador(['perfil' => 'casa1', 'inicio_em' => null], 'vw_agua_rateio'), null, 'sem data, vê o histórico todo');
+igual(Acesso::inicioDoMorador(['perfil' => 'casa1'], 'vw_agua_rateio'), null, 'coluna ainda não criada, nada muda');
+igual(Acesso::inicioDoMorador(['perfil' => 'admin', 'inicio_em' => '2026-11-27'], 'vw_agua_rateio'), null, 'admin vê tudo');
+igual(Acesso::inicioDoMorador(['perfil' => 'casa2', 'inicio_em' => "1' OR 1"], 'vw_agua_rateio'), null, 'valor estranho é ignorado');
 ok(!Acesso::podeAcessar('admin', 'app_secrets', 'GET'), 'app_secrets não sai pela api, nem para o admin');
 ok(!Acesso::podeAcessar('admin', 'telegram_chats', 'GET'), 'tabela fora da lista é recusada');
 

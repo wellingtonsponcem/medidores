@@ -100,7 +100,7 @@ class Convite
             return ['ok' => false, 'erro' => 'O cadastro deste convite mudou ou foi desativado. Peça um novo ao administrador.'];
         }
 
-        Banco::vincularChat($chatId, $userId, $nomeChat ?: (string) $u['nome'], (string) $u['perfil']);
+        Banco::vincularChat($chatId, $userId, $nomeChat ?: (string) $u['nome'], (string) $u['perfil'], (string) $u['id']);
         return ['ok' => true, 'usuario' => $u, 'criado_por' => (int) $conv['criado_por']];
     }
 

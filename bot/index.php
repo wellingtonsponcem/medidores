@@ -174,6 +174,12 @@ function despachar(array $update): void
     if ($texto === '') {
         return;
     }
+    // no meio da troca de senha, tudo o que chega é senha (e é apagado), até comando
+    $trocaSenha = TrocaSenha::responder($chatId, $texto, (int) ($m['message_id'] ?? 0));
+    if ($trocaSenha !== null) {
+        Telegram::enviarMensagem($chatId, $trocaSenha);
+        return;
+    }
     if ($texto[0] === '/') {
         aoComando($chatId, $m, $texto);
         return;
@@ -307,8 +313,15 @@ function aoComando(int $chatId, array $m, string $texto): void
             return;
 
         case 'senha':
+        case 'minhasenha':
+        case 'trocarsenha':
         case 'resetarsenha':
         case 'redefinir':
+            // sem argumentos: a pessoa troca a própria senha; com usuário e senha: o admin redefine a de outro
+            if ($args === [] || in_array($comando, ['minhasenha', 'trocarsenha'], true)) {
+                Telegram::enviarMensagem($chatId, TrocaSenha::iniciar($chatId));
+                return;
+            }
             cmdRedefinirSenha($chatId, $args);
             return;
 
@@ -351,7 +364,7 @@ function cmdVincular(int $chatId, array $m, array $args): void
 
     $userId = isset($m['from']['id']) ? (int) $m['from']['id'] : null;
     $nome = (string) ($m['from']['first_name'] ?? $u['nome']);
-    Banco::vincularChat($chatId, $userId, $nome, (string) $u['perfil']);
+    Banco::vincularChat($chatId, $userId, $nome, (string) $u['perfil'], (string) $u['id']);
 
     $s = "✅ Vinculado como *" . ucfirst((string) $u['nome']) . "* ({$u['perfil']}).\n\n";
     $s .= ehAdmin($chatId)
@@ -533,25 +546,13 @@ function cmdMensagens(int $chatId): void
     $agua = Banco::ultimoRateioAgua();
     $enviou = false;
     if ($agua) {
-        $separadasAgua = resp_mensagens_separadas_agua($agua, $nomes);
-        foreach ($separadasAgua as $msg) {
-            Telegram::enviarMensagem($chatId, $msg);
-            $enviou = true;
-        }
+        Grafico::enviarSeparadas([$chatId], 'agua', $agua, resp_mensagens_separadas_agua($agua, $nomes), $nomes);
+        $enviou = true;
     }
-    $energiaInhambu = Banco::ultimoRateioEnergia('rua_inhambu');
-    if ($energiaInhambu) {
-        $separadasInhambu = resp_mensagens_separadas_energia($energiaInhambu, $nomes);
-        foreach ($separadasInhambu as $msg) {
-            Telegram::enviarMensagem($chatId, $msg);
-            $enviou = true;
-        }
-    }
-    $energiaAv = Banco::ultimoRateioEnergia('av_brasil');
-    if ($energiaAv) {
-        $separadasAv = resp_mensagens_separadas_energia($energiaAv, $nomes);
-        foreach ($separadasAv as $msg) {
-            Telegram::enviarMensagem($chatId, $msg);
+    foreach (['rua_inhambu', 'av_brasil'] as $local) {
+        $energia = Banco::ultimoRateioEnergia($local);
+        if ($energia) {
+            Grafico::enviarSeparadas([$chatId], 'energia', $energia, resp_mensagens_separadas_energia($energia, $nomes), $nomes);
             $enviou = true;
         }
     }
@@ -1483,13 +1484,14 @@ function aoClicarBotao(array $cb): void
         }
     }
 
-    // Dispara para TODOS os administradores as mensagens individuais prontas para copiar
-    foreach ($adminChatIds as $admChatId) {
-        foreach ($separadas as $msgSeparada) {
-            Telegram::enviarMensagem($admChatId, $msgSeparada);
-        }
+    // Dispara para TODOS os administradores as mensagens individuais prontas
+    // para encaminhar, cada uma com o cartão da casa em imagem
+    if ($separadas) {
+        $rowGrafico = $p['tipo'] === 'agua' ? $dadosRateio : ($row ?? []);
+        Grafico::enviarSeparadas(array_values($adminChatIds), $p['tipo'], $rowGrafico, $separadas, $nomes);
     }
 }
+
 
 /** Responde ao botão "isto é o que" quando a IA não soube classificar. */
 function aoFoto(int $chatId, array $partes): void

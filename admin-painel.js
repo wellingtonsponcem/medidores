@@ -1247,6 +1247,31 @@ window.salvarChaveGemini = async function() {
   }
 };
 
+// Token de leitura do Ganpo (recargas do carro na Casa 2). Vai direto para o
+// servidor e não fica guardado no navegador.
+window.salvarTokenGanpo = async function() {
+  const tok = prompt("Cole o token de leitura do Ganpo (rota energia-carro). Ele fica guardado só no servidor.");
+  if (!tok || !tok.trim()) return;
+  try {
+    const res = await apiFetch(getApiUrl({ action: 'set_ganpo_token' }), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: tok.trim() })
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json || json.error) throw new Error((json && json.error) || ('HTTP ' + res.status));
+    const teste = await apiFetch(getApiUrl({ action: 'energia_carro' }));
+    const r = (await teste.json().catch(() => null))?.data;
+    if (r && r.ok) {
+      alert(`✅ Ganpo conectado. Desde ${r.de.split('-').reverse().join('/')}: ${r.kwh} kWh em ${r.quantidade} recarga(s).`);
+    } else {
+      alert('Token salvo, mas o Ganpo respondeu: ' + ((r && r.erro) || 'sem resposta'));
+    }
+  } catch (e) {
+    alert('Erro ao salvar o token: ' + e.message);
+  }
+};
+
 window.refreshAguaPreview = function() {
   const box = document.getElementById('agua-preview-box');
   const content = document.getElementById('agua-preview-content');

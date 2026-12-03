@@ -63,6 +63,7 @@ class Banco
                 user_id BIGINT NULL,
                 nome VARCHAR(120) NULL,
                 perfil VARCHAR(20) NULL,
+                usuario_id VARCHAR(36) NULL,
                 vinculado_em DATETIME NULL,
                 ultimo_uso DATETIME NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4',
@@ -177,17 +178,64 @@ class Banco
     }
 
     /** Vincula o chat a um perfil do app (admin, casa1, casa2, casa3, loja2). */
-    public static function vincularChat(int $chatId, ?int $userId, ?string $nome, string $perfil): void
+    public static function vincularChat(int $chatId, ?int $userId, ?string $nome, string $perfil, ?string $usuarioId = null): void
     {
         self::garantirTabelas();
-        $sql = 'INSERT INTO telegram_chats (chat_id, user_id, nome, perfil, vinculado_em, ultimo_uso)
-                VALUES (:c, :u, :n, :p, NOW(), NOW())
+        // usuario_id diz QUEM do cadastro é este chat: o perfil sozinho não
+        // basta quando duas pessoas dividem o mesmo (admin, loja2)
+        $sql = 'INSERT INTO telegram_chats (chat_id, user_id, nome, perfil, usuario_id, vinculado_em, ultimo_uso)
+                VALUES (:c, :u, :n, :p, :uid, NOW(), NOW())
                 ON DUPLICATE KEY UPDATE user_id = COALESCE(VALUES(user_id), user_id),
                     nome = COALESCE(VALUES(nome), nome),
                     perfil = VALUES(perfil),
+                    usuario_id = VALUES(usuario_id),
                     vinculado_em = NOW(), ultimo_uso = NOW()';
         $stmt = self::pdo()->prepare($sql);
-        $stmt->execute([':c' => $chatId, ':u' => $userId, ':n' => $nome, ':p' => $perfil]);
+        $stmt->execute([':c' => $chatId, ':u' => $userId, ':n' => $nome, ':p' => $perfil, ':uid' => $usuarioId]);
+    }
+
+    /**
+     * Usuário do cadastro dono deste chat, ou null se não der para saber.
+     *
+     * Chats vinculados antes da coluna usuario_id não sabem quem são: quando o
+     * perfil tem uma pessoa ativa só, é ela, e o chat fica marcado. Com duas
+     * (admin, loja2), a pessoa precisa vincular de novo com /vincular.
+     */
+    public static function usuarioDoChat(int $chatId): ?array
+    {
+        $chat = self::chat($chatId);
+        if ($chat === null || empty($chat['perfil'])) {
+            return null;
+        }
+        if (!empty($chat['usuario_id'])) {
+            $stmt = self::pdo()->prepare('SELECT * FROM usuarios WHERE id = :id AND ativo = 1 LIMIT 1');
+            $stmt->execute([':id' => (string) $chat['usuario_id']]);
+            $u = $stmt->fetch();
+            // perfil trocado no cadastro depois do vínculo: não confia
+            return ($u && (string) $u['perfil'] === (string) $chat['perfil']) ? $u : null;
+        }
+        $stmt = self::pdo()->prepare('SELECT * FROM usuarios WHERE perfil = :p AND ativo = 1');
+        $stmt->execute([':p' => (string) $chat['perfil']]);
+        $lista = $stmt->fetchAll();
+        if (count($lista) !== 1) {
+            return null;
+        }
+        $marca = self::pdo()->prepare('UPDATE telegram_chats SET usuario_id = :u WHERE chat_id = :c');
+        $marca->execute([':u' => (string) $lista[0]['id'], ':c' => $chatId]);
+        return $lista[0];
+    }
+
+    /** A própria pessoa trocou a senha: grava o hash e marca como definitiva. */
+    public static function trocarPropriaSenha(string $usuarioId, string $hash): bool
+    {
+        $stmt = self::pdo()->prepare('UPDATE usuarios SET senha = :s, senha_alterada = 1 WHERE id = :id AND ativo = 1');
+        $stmt->execute([':s' => $hash, ':id' => $usuarioId]);
+        if ($stmt->rowCount() < 1) {
+            return false;
+        }
+        // quem tinha a senha antiga e uma sessão aberta no painel perde o acesso
+        Acesso::encerrarSessoesDoUsuario(self::pdo(), $usuarioId);
+        return true;
     }
 
     public static function marcarUso(int $chatId): void
@@ -408,6 +456,25 @@ class Banco
         $stmt->execute([':l' => $local]);
         $row = $stmt->fetch();
         return $row === false ? null : $row;
+    }
+
+    /**
+     * Últimos rateios, mais recente primeiro — as barras do gráfico do bot.
+     * Falha de banco vira lista vazia: o gráfico sai sem barras, a mensagem sai.
+     */
+    public static function historicoRateio(string $servico, string $local = 'rua_inhambu', int $limite = 6): array
+    {
+        $limite = max(1, min(24, $limite));
+        try {
+            if ($servico === 'agua') {
+                return self::pdo()->query('SELECT * FROM vw_agua_rateio ORDER BY data_leitura DESC LIMIT ' . $limite)->fetchAll();
+            }
+            $stmt = self::pdo()->prepare('SELECT * FROM vw_energia_rateio WHERE local_medidor = :l ORDER BY data_leitura DESC LIMIT ' . $limite);
+            $stmt->execute([':l' => $local]);
+            return $stmt->fetchAll();
+        } catch (Throwable $e) {
+            return [];
+        }
     }
 
     public static function usuarios(): array

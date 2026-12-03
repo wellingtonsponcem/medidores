@@ -21,6 +21,8 @@ ARQUIVOS = [
     'api.php',
     'sync.php',
     'styles.css',
+    'morador-mobile.css',
+    'morador-mobile.js',
     'logo.svg',
     'logo.png',
     'logo.jpg',
