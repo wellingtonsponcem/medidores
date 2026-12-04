@@ -276,8 +276,8 @@ function resp_usuarios(array $usuarios): string
 
 /**
  * Resumo específico para o Fernando (Loja 2 / Av. Brasil).
- * Mostra o consumo total, valor do kWh, consumo/valor da Graça (Tuya)
- * e o consumo/valor do Fernando (diferencial).
+ * Mostra o consumo total, valor do kWh, consumo/valor da Graça (Casa 03)
+ * e o consumo/valor do Fernando (relógio da Loja 02, por foto).
  */
 function resp_rateio_fernando(array $row, array $nomes): string
 {
@@ -372,18 +372,18 @@ function resp_mensagens_separadas_energia(array $row, array $nomes): array
     if ($local === 'av_brasil') {
         $c3 = $nomes['casa3'] ?? ($nomes['casa2'] ?? 'Graça');
 
-        // Mensagem Graça (Casa 2/3 - Tuya)
+        // Mensagem Graça (Casa 03): o total da fatura menos a Loja 02 (foto); o Tuya só confere
         $msgs[] = "Olá, *{$c3}*! Segue o detalhamento da energia da Av. Brasil referente ao mês de *{$ref}*:\n\n"
             . "⚡ *Detalhamento da Energia — Av. Brasil*\n"
             . "• Consumo Total da Fatura (EDP): " . fmt_num($total, 2) . " kWh\n"
             . "• Valor Total da Fatura EDP: " . fmt_moeda($fatura) . "\n"
             . "• Custo do kWh: " . fmt_moeda($vkwh) . " / kWh\n\n"
-            . "📊 *Seu Consumo (Whatímetro Digital Tuya):*\n"
+            . "📊 *Seu Consumo (Casa 03):*\n"
             . "• Consumo do Mês: " . fmt_num($row['consumo_casa_2'] ?? ($row['consumo_interno'] ?? 0), 2) . " kWh\n"
             . "• Valor a pagar: *" . fmt_moeda($row['valor_casa_2'] ?? ($row['valor_interno'] ?? 0)) . "*\n\n"
             . "Acesse seu painel completo: " . SITE_URL;
 
-        // Mensagem Fernando (Loja 2 / Diferencial)
+        // Mensagem Fernando (Loja 02, relógio por foto)
         $msgs[] = resp_rateio_fernando($row, $nomes);
     } else {
         $c1 = $nomes['casa1'] ?? 'Casa 1';
