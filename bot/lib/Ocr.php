@@ -610,29 +610,48 @@ Retorne os dados estritamente em formato JSON para integração de sistema:
         ];
 
         if ($local === 'av_brasil') {
-            // na Av. Brasil o medidor interno é o Tuya digital (Casa 03 - Graça)
-            if ($payload['interno'] <= 0) {
+            // A foto do relógio vale para o cálculo; o Tuya só confere
+            // (energia_av_brasil_casa03). O relógio fotografado na Av. Brasil é o
+            // da Loja 02: foto dele junto com a fatura vale mais que a guardada.
+            $fotoLoja = $payload['interno'] > 0 ? $payload['interno'] : null;
+            $payload['interno'] = 0.0;
+            $lojaValor = null;
+            if ($fotoLoja !== null) {
+                $recusa = self::conferirRelogioNovo('av_brasil', $fotoLoja);
+                if ($recusa === null) {
+                    $lojaValor = $fotoLoja;
+                } else {
+                    $payload['avisos_ocr'][] = 'Relógio da Loja 02 na foto: ' . $recusa;
+                }
+            }
+            if ($lojaValor === null) {
+                $watLoja = self::relogioParaRateio('av_brasil', 'Loja 02');
+                $lojaValor = $watLoja['valor'];
+                if ($watLoja['aviso']) {
+                    $payload['avisos_ocr'][] = $watLoja['aviso'];
+                }
+            }
+            $payload['interno2'] = $lojaValor;
+
+            $tuya = Banco::ultimoTuya($payload['data']);
+            if (!$tuya) {
+                Pendencia::executarTuya([]);
                 $tuya = Banco::ultimoTuya($payload['data']);
-                if (!$tuya) {
-                    Pendencia::executarTuya([]);
-                    $tuya = Banco::ultimoTuya($payload['data']);
-                }
-                if ($tuya) {
-                    $payload['interno'] = (float) $tuya['valor_extraido'];
-                }
             }
 
-            // O watímetro da Loja 02 (Fernando) chega por foto — desde que seja deste mês
-            $watLoja = self::relogioParaRateio('av_brasil', 'Loja 02');
-            $payload['interno2'] = $watLoja['valor'];
-            if ($watLoja['aviso']) {
-                $payload['avisos_ocr'][] = $watLoja['aviso'];
-            }
-
-            $payload['ref1'] = energia_base_anterior($ant)['interno_ref'];
-            if (empty($payload['interno2'])) {
-                $payload['avisos_ocr'][] = 'Não li o relógio da Loja 02 — o valor dela sai por diferença do total.';
-            }
+            $base = energia_base_anterior($ant);
+            $casa3 = energia_av_brasil_casa03(
+                $payload['padrao'],
+                $lojaValor,
+                $base['interno2_ref'],
+                $base['interno_ref'],
+                $tuya ? (float) $tuya['valor_extraido'] : null
+            );
+            $payload['interno'] = $casa3['interno'];
+            $payload['ref1'] = $casa3['ref1'];
+            $payload['fonte_casa3'] = $casa3['fonte'];
+            $payload['conferencia_tuya'] = $casa3['consumo_tuya'];
+            $payload['avisos_ocr'] = array_merge($payload['avisos_ocr'], $casa3['avisos']);
         } elseif ($local === 'rua_inhambu') {
             if ($payload['interno'] <= 0) {
                 $watCasa2 = self::relogioParaRateio('rua_inhambu', 'Casa 2');
