@@ -37,6 +37,8 @@ try {
         "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ativo TINYINT(1) DEFAULT 1;",
         // dia em que o morador entrou na casa: só vê contas lidas depois dele
         "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS inicio_em DATE NULL;",
+        // vencimento da conta de luz: data da conta a pagar que o Ganpo manda ao Finpo
+        "ALTER TABLE consumo_energia ADD COLUMN IF NOT EXISTS vencimento DATE NULL;",
 
         "CREATE TABLE IF NOT EXISTS consumo_agua (
             id VARCHAR(50) PRIMARY KEY,

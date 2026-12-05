@@ -25,6 +25,28 @@ class Ocr
         return Banco::chaveGemini();
     }
 
+    /**
+     * De qual relógio da Av. Brasil é uma leitura: 'loja2' (watímetro do Fernando)
+     * ou 'casa03' (Tuya). Relógio só anda para frente, então vale o que tem a
+     * última leitura logo abaixo do número novo.
+     */
+    public static function relogioDaAvBrasil(float $valor, ?array $ultima): ?string
+    {
+        $base = energia_base_anterior($ultima);
+        $folga = [];
+        if ($base['interno2_ref'] !== null && $valor >= $base['interno2_ref']) {
+            $folga['loja2'] = $valor - $base['interno2_ref'];
+        }
+        if ($base['interno_ref'] !== null && $valor >= $base['interno_ref']) {
+            $folga['casa03'] = $valor - $base['interno_ref'];
+        }
+        if (!$folga) {
+            return null;
+        }
+        asort($folga);
+        return (string) array_key_first($folga);
+    }
+
     /** Valor do relógio já usado no último rateio gravado deste imóvel, ou null. */
     public static function relogioUsadoNoRateio(string $local): ?float
     {
@@ -432,8 +454,10 @@ Retorne os dados estritamente em formato JSON para integração de sistema:
                     . "- 'dataLeitura': Extraia a data da leitura ATUAL da fatura (procure em 'Datas de Leituras' na coluna 'Leitura atual', formato AAAA-MM-DD, ex: 04/11/2026 vira '2026-11-04'). NUNCA use a data da leitura anterior.\n"
                     . "- 'local': Verifique o endereço/UC. Se for Rua Inhambu/Novo Horizonte salve 'rua_inhambu'; se for Avenida Brasil/Praia de Carapebus salve 'av_brasil'.\n"
                     . "- 'iluminacaoPublica': No quadro de itens da fatura (Descrição / Valor), o valor em Reais da linha de contribuição de iluminação pública ('Cont. Ilum. Publ.', 'CIP', 'COSIP', 'Contrib. Ilum. Pública'). Ex: 34.98. Se não houver, 0.\n"
-                    . "- 'multasJuros': Soma em Reais das linhas de multa, juros de mora e atualização monetária por atraso, se existirem. NÃO inclua tributos (ICMS, PIS, COFINS), bandeira tarifária, TUSD nem TE. Se não houver, 0.\n";
+                    . "- 'multasJuros': Soma em Reais das linhas de multa, juros de mora e atualização monetária por atraso, se existirem. NÃO inclua tributos (ICMS, PIS, COFINS), bandeira tarifária, TUSD nem TE. Se não houver, 0.\n"
+                    . "- 'vencimento': A data de VENCIMENTO da fatura (campo 'Vencimento', ao lado de 'Total a Pagar'), formato AAAA-MM-DD (ex: 16/12/2026 vira '2026-12-16'). NÃO confunda com a data de emissão nem com a previsão da próxima leitura. Se não achar, null.\n";
                 $formato['iluminacaoPublica'] = 34.98;
+                $formato['vencimento'] = '2026-12-16';
                 $formato['multasJuros'] = 0;
                 $formato['faturaTotal'] = 200.50;
                 $formato['leituraPadrao'] = 250;
@@ -605,25 +629,50 @@ Retorne os dados estritamente em formato JSON para integração de sistema:
                 : 0.0,
             'ref1' => energia_base_anterior($ant)['interno_ref'],
             'ref2' => null,
+            // vencimento da fatura: vira a data da conta a pagar no Finpo (via Ganpo)
+            'vencimento' => !empty($v['vencimento']) ? fmt_data_iso($v['vencimento']) : null,
             'origem' => 'foto',
             'avisos_ocr' => [],
         ];
 
         if ($local === 'av_brasil') {
-            // na Av. Brasil o medidor interno é o Tuya digital (Casa 03 - Graça)
-            if ($payload['interno'] <= 0) {
-                $tuya = Banco::ultimoTuya($payload['data']);
-                if (!$tuya) {
-                    Pendencia::executarTuya([]);
-                    $tuya = Banco::ultimoTuya($payload['data']);
+            // Relógio lido numa foto junto com a fatura: na Av. Brasil o relógio de
+            // foto é o da Loja 02 (Fernando). Antes ele caía no lugar da Casa 03.
+            $lidoNaFoto = $payload['interno'];
+            $payload['interno'] = 0.0;
+            $loja2DaFoto = null;
+            if ($lidoNaFoto > 0) {
+                $qual = self::relogioDaAvBrasil($lidoNaFoto, $ant);
+                $temRef = $ant !== null && (energia_base_anterior($ant)['interno2_ref'] !== null || energia_base_anterior($ant)['interno_ref'] !== null);
+                if ($qual === 'casa03') {
+                    $payload['interno'] = $lidoNaFoto; // print do app Tuya
+                } elseif ($qual === 'loja2' || !$temRef) {
+                    $loja2DaFoto = $lidoNaFoto;
+                    Banco::salvarLeituraFoto(self::RELOGIO_POR_FOTO['av_brasil']['chave'], $lidoNaFoto);
+                } else {
+                    $payload['avisos_ocr'][] = 'O relógio da foto (' . fmt_num($lidoNaFoto, 0)
+                        . ') é menor que as últimas leituras da Av. Brasil — não usei. Confira a foto.';
                 }
+            }
+
+            // A Casa 03 (Graça) é o Tuya: sincroniza SEMPRE antes do rateio, para a
+            // leitura ser do dia da conta e não a da última coleta automática.
+            if ($payload['interno'] <= 0) {
+                $sync = Pendencia::executarTuya([]);
+                if (empty($sync['ok'])) {
+                    $payload['avisos_ocr'][] = 'O Tuya (Casa 03) não sincronizou agora — usei a última leitura guardada.';
+                }
+                $tuya = Banco::ultimoTuya($payload['data']);
                 if ($tuya) {
                     $payload['interno'] = (float) $tuya['valor_extraido'];
+                    $payload['tuya_em'] = (string) $tuya['data_leitura'];
                 }
             }
 
             // O watímetro da Loja 02 (Fernando) chega por foto — desde que seja deste mês
-            $watLoja = self::relogioParaRateio('av_brasil', 'Loja 02');
+            $watLoja = $loja2DaFoto !== null
+                ? ['valor' => $loja2DaFoto, 'aviso' => null]
+                : self::relogioParaRateio('av_brasil', 'Loja 02');
             $payload['interno2'] = $watLoja['valor'];
             if ($watLoja['aviso']) {
                 $payload['avisos_ocr'][] = $watLoja['aviso'];

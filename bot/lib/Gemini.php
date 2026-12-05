@@ -15,12 +15,17 @@ require_once __DIR__ . '/Http.php';
 class Gemini
 {
     public const MODELOS_PADRAO = [
+        // Conferido em 03/12/2026 na lista de modelos da chave: o Google aposentou
+        // a linha 1.5/2.0 e o 2.5-pro e indica o 3.8-flash. O "-latest" segue o
+        // nome novo sozinho quando o Google trocar de novo.
+        'gemini-3.8-flash',
+        'gemini-3.7-flash',
+        'gemini-3.5-flash',
+        'gemini-flash-latest',
+        'gemini-3.6-flash',
         'gemini-2.5-flash',
-        'gemini-2.0-flash',
-        'gemini-1.5-flash-latest',
-        'gemini-1.5-flash-8b',
-        'gemini-1.5-flash',
-        'gemini-2.5-pro',
+        // lite por último: lê pior a foto, mas costuma estar livre quando os outros dão 503
+        'gemini-flash-lite-latest',
     ];
 
     /**
@@ -48,9 +53,15 @@ class Gemini
 
             $json = json_decode($res['corpo'], true);
             $ultimoErro = is_array($json) ? ($json['error']['message'] ?? $res['corpo']) : $res['corpo'];
+            if ($res['status'] === 0) {
+                $ultimoErro = 'o Gemini não respondeu a tempo (' . $modelo . ')';
+            }
 
             // Continua a cascata se o modelo não existe (404), está sobrecarregado (429/503) ou instável (500)
-            if (!in_array($res['status'], [404, 429, 500, 503], true)) {
+            // e também quando o Google avisa que o modelo saiu do ar para esta conta
+            $aposentado = in_array($res['status'], [400, 403], true)
+                && preg_match('/no longer available|not found|not supported|deprecated/i', (string) $ultimoErro);
+            if (!$aposentado && !in_array($res['status'], [0, 404, 429, 500, 502, 503, 504], true)) {
                 break;
             }
         }

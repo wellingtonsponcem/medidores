@@ -24,7 +24,7 @@
     meses: 6,
     extratoMax: 12,
     carro: null,        // null = não buscado; {carregando} | resposta da api
-    fatias: {},         // índice da fatia tocada por gráfico ({ home, carroFechada, carroDia })
+    fatias: {},         // índice da fatia tocada por gráfico ({ home })
     barra: null,        // índice do mês tocado nas barras
   };
 
@@ -181,61 +181,6 @@
     });
   }
 
-  function roscaCarroFechada(f) {
-    if (!f || !f.casa2_valor) return '';
-    const totalV = Math.max(Number(f.casa2_valor) || 0, Number(f.carro_valor) || 0);
-    const carroV = Math.min(totalV, Number(f.carro_valor) || 0);
-    const casaV = Math.max(0, totalV - carroV);
-    const carroK = Number(f.carro_kwh) || 0;
-    const casaK = Math.max(0, (Number(f.casa2_kwh) || 0) - carroK);
-    return renderRosca({
-      chave: 'carroFechada',
-      fs: [
-        { nome: 'Só o carro', valor: carroV, consumo: carroK, minha: true },
-        { nome: 'Casa 2 (sem o carro)', valor: casaV, consumo: casaK },
-      ],
-      centroTitulo: 'Casa 2 (geral)',
-      centroValor: moeda(f.casa2_valor),
-      centroSub: `${num(f.casa2_kwh, 1)} kWh`,
-      un: 'kWh',
-      pctDe: 'da Casa 2',
-    });
-  }
-
-  function roscaCarroPeriodo(c) {
-    if (!c || !c.ok || !c.cargas || !c.cargas.length) return '';
-    const porDia = new Map();
-    c.cargas.forEach(k => {
-      const chaveDia = k.data || 'sem-data';
-      const cur = porDia.get(chaveDia) || { nome: k.data ? dataBR(k.data).slice(0, 5) : 'Recarga', valor: 0, consumo: 0 };
-      cur.valor += Number(k.valor) || 0;
-      cur.consumo += Number(k.kwh) || 0;
-      porDia.set(chaveDia, cur);
-    });
-    const ordenadas = Array.from(porDia.values());
-    let fs = ordenadas;
-    if (ordenadas.length > 5) {
-      const maiores = ordenadas.slice(0, 4);
-      const resto = ordenadas.slice(4).reduce((acc, x) => ({
-        nome: 'Demais dias',
-        valor: acc.valor + x.valor,
-        consumo: acc.consumo + x.consumo,
-      }), { nome: 'Demais dias', valor: 0, consumo: 0 });
-      fs = [...maiores, resto];
-    }
-    const tonsCarro = ['#0f766e', '#14b8a6', '#5eead4', '#5b6b7d', '#94a3b8'];
-    fs = fs.map((x, i) => ({ ...x, cor: tonsCarro[i % tonsCarro.length] }));
-    return renderRosca({
-      chave: 'carroDia',
-      fs,
-      centroTitulo: 'Só o carro',
-      centroValor: moeda(c.valor),
-      centroSub: `${num(c.kwh, 1)} kWh`,
-      un: 'kWh',
-      pctDe: 'das recargas',
-    });
-  }
-
   function faixaPeriodo(r) {
     const dias = diasDesde(r.data_leitura);
     if (dias === null) return '';
@@ -265,7 +210,7 @@
       <div class="mx-pilha"><button class="mx-btn contorno" data-ir="carro">${ico('ev_station')}Ver recargas</button></div>`;
     return `<section class="mx-card">
       <div class="mx-carro-topo">${ico('electric_car')}<div><h2>Recargas do carro</h2>
-        <p>${c && c.de ? `Desde ${dataBR(c.de)} · última conta` : 'Desde a última conta'}</p></div></div>
+        <p>${c && c.de ? `Depois da leitura de ${dataBR(c.de)}` : 'Desde a última conta'}</p></div></div>
       ${corpo}</section>`;
   }
 
@@ -440,49 +385,65 @@
       </div>`;
   }
 
+  // Lista simples de recargas (data, hora, kWh, valor)
+  function listaRecargas(cargas, total) {
+    if (!cargas || !cargas.length) return '';
+    return `<ul class="mx-lista">${cargas.map(k => `<li><div class="mx-linha" style="grid-template-columns:10px 1fr auto auto;cursor:default">
+        <span class="ponto"></span>
+        <span><small>${esc(dataBR(k.data))}</small><b style="white-space:normal">${esc(k.descricao || 'Recarga')}</b></span>
+        <span style="text-align:right"><small>kWh</small><b>${num(k.kwh, 1)}</b></span>
+        <span style="text-align:right;min-width:72px"><small>Valor</small><b>${moeda(k.valor)}</b></span></div></li>`).join('')}</ul>
+      ${total > cargas.length ? `<p class="mx-sub" style="margin-top:6px">Mostrando as ${cargas.length} mais recentes de ${total}.</p>` : ''}`;
+  }
+
+  // Tela do carro em duas perguntas, cada uma num cartão:
+  //   1) quanto já gastei desde a última leitura (vai para a próxima conta)
+  //   2) quanto do que a Casa 2 pagou na última conta foi o carro
   function telaCarro() {
     const c = ui.carro;
-    let lista = '';
-    let cardFechada = '';
-    if (c && c.ok) {
-      if (c.fechada && c.fechada.casa2_valor > 0) {
-        const gFechada = roscaCarroFechada(c.fechada);
-        if (gFechada) {
-          cardFechada = `<section class="mx-card">
-            <h2>Casa 2 × Carro</h2>
-            <p class="mx-sub" style="margin-top:4px">Conta fechada de ${dataBR(c.fechada.de)} a ${dataBR(c.fechada.ate)}</p>
-            ${gFechada}
-          </section>`;
-        }
-      }
-      lista = c.cargas && c.cargas.length
-        ? `<p class="mx-sec" style="margin-top:4px">Recargas do período</p>
-           <ul class="mx-lista">${c.cargas.map(k => `<li><div class="mx-linha" style="grid-template-columns:10px 1fr auto auto;cursor:default">
-              <span class="ponto"></span>
-              <span><small>${esc(dataBR(k.data))}</small><b style="white-space:normal">${esc(k.descricao || 'Recarga')}</b></span>
-              <span style="text-align:right"><small>kWh</small><b>${num(k.kwh, 1)}</b></span>
-              <span style="text-align:right;min-width:72px"><small>Valor</small><b>${moeda(k.valor)}</b></span></div></li>`).join('')}</ul>
-           ${c.quantidade > c.cargas.length ? `<p class="mx-sub">Mostrando as ${c.cargas.length} mais recentes de ${c.quantidade}.</p>` : ''}`
-        : '<div class="mx-card mx-vazio">Nenhuma recarga desde a última conta.</div>';
+    const cabeca = `<div><p class="mx-sec">Carro elétrico</p><p class="mx-sub">Recargas na tomada da Casa 2, lidas do Ganpo</p></div>`;
+    if (!c || !c.ok) return `<div class="mx-corpo sem-faixa">${cabeca}${cartaoCarroResumo()}</div>`;
+
+    const prox = c.de ? somaDias(c.de, CICLO_DIAS) : null;
+    const agora = `<section class="mx-card">
+        <p class="mx-rotulo">Agora · depois da leitura de ${esc(dataBR(c.de))}</p>
+        ${c.quantidade > 0
+          ? `<p class="mx-grande">${moeda(c.valor)}</p>
+             <p class="mx-sub" style="margin:2px 0 0">${c.quantidade} recarga${c.quantidade === 1 ? '' : 's'} · ${num(c.kwh, 1)} kWh${c.tarifa_media ? ` · a ${moeda(c.tarifa_media)}/kWh` : ''}</p>`
+          : `<p class="mx-grande">R$ 0,00</p><p class="mx-sub" style="margin:2px 0 0">Nenhuma recarga depois da leitura.</p>`}
+        <p class="mx-nota">Isso vai entrar na próxima conta de energia${prox ? `, que deve chegar por volta de ${prox}` : ''}. O valor é uma estimativa do Ganpo; o certo sai quando a conta chegar.</p>
+      </section>`;
+
+    let conta = '';
+    const f = c.fechada;
+    if (f && f.casa2_valor > 0) {
+      const total = Number(f.casa2_valor) || 0;
+      const carroV = Math.min(total, Number(f.carro_valor) || 0);
+      const restoV = Math.max(0, total - carroV);
+      const carroK = Number(f.carro_kwh) || 0;
+      const restoK = Math.max(0, (Number(f.casa2_kwh) || 0) - carroK);
+      const pct = f.casa2_kwh > 0 ? Math.round((carroK / f.casa2_kwh) * 100) : 0;
+      const larg = total > 0 ? Math.max(2, Math.min(98, (carroV / total) * 100)) : 0;
+      conta = `<section class="mx-card">
+          <p class="mx-rotulo">Última conta · ${esc(dataBR(f.de))} a ${esc(dataBR(f.ate))}</p>
+          <p class="mx-sub" style="margin:6px 0 0">A Casa 2 pagou</p>
+          <p class="mx-grande">${moeda(total)}</p>
+          <div class="mx-divisao" role="img" aria-label="Carro ${moeda(carroV)}, resto da casa ${moeda(restoV)}">
+            <i class="carro" style="width:${larg.toFixed(1)}%"></i><i class="resto"></i></div>
+          <ul class="mx-partes">
+            <li><i class="carro"></i><span>Carro<small>${num(carroK, 1)} kWh · ${pct}% do consumo</small></span><b>${moeda(carroV)}</b></li>
+            <li><i class="resto"></i><span>Resto da casa<small>${num(restoK, 1)} kWh · com a iluminação pública</small></span><b>${moeda(restoV)}</b></li>
+          </ul>
+          ${f.tarifa ? `<p class="mx-nota">O carro foi calculado com o preço do kWh desta conta, ${moeda(f.tarifa)}. A recarga do dia da leitura entra aqui, porque o carro carrega de madrugada, antes do leiturista passar.</p>` : ''}
+        </section>`;
     }
-    const gDia = c && c.ok ? roscaCarroPeriodo(c) : '';
-    const resumo = c && c.ok ? `
-      <section class="mx-card">
-        <div class="mx-total"><span>Gasto com recargas</span><b>${moeda(c.valor)}</b></div>
-        <div class="mx-ref"><span>Desde ${dataBR(c.de)}</span><b>até hoje</b></div>
-        <dl class="mx-grade">
-          <div><dt>Energia</dt><dd>${num(c.kwh, 1)} kWh</dd></div>
-          <div><dt>Recargas</dt><dd>${c.quantidade}</dd></div>
-          <div><dt>Preço médio</dt><dd>${c.tarifa_media ? moeda(c.tarifa_media) + '/kWh' : '—'}</dd></div>
-        </dl>
-        ${gDia ? `<div class="mx-rosca-head"><h2>Recargas por dia</h2><p>Toque em uma curva para ver os detalhes</p></div>${gDia}` : ''}
-        <p class="mx-nota">${c.fechada
-          ? 'Essa energia sai da tomada da Casa 2, então já entra no consumo da casa na próxima conta.'
-          : 'Essa energia sai da tomada da Casa 2. Assim que a primeira conta do mês fechar, aparece acima o gráfico comparando Casa 2 (geral) × só do carro.'}</p>
-      </section>` : cartaoCarroResumo();
-    return `<div class="mx-corpo sem-faixa">
-        <div><p class="mx-sec">Recargas do carro</p><p class="mx-sub">Lidas do Ganpo, desde a última conta de energia</p></div>
-        ${cardFechada}${resumo}${lista}</div>`;
+
+    const listas = [
+      c.cargas && c.cargas.length ? `<p class="mx-sec" style="margin-top:4px">Recargas depois de ${esc(dataBR(c.de))}</p>${listaRecargas(c.cargas, c.quantidade)}` : '',
+      f && f.cargas && f.cargas.length ? `<p class="mx-sec" style="margin-top:4px">Recargas da última conta</p>${listaRecargas(f.cargas, f.quantidade)}` : '',
+    ].join('');
+
+    return `<div class="mx-corpo sem-faixa">${cabeca}${agora}${conta}${listas}</div>`;
   }
 
   // ---------------------------------------------------------------- moldura
@@ -541,8 +502,6 @@
     if (!box) return;
     let html = '';
     if (chave === 'home' && linhas()[0]) html = rosca(linhas()[0]);
-    else if (chave === 'carroFechada' && ui.carro && ui.carro.fechada) html = roscaCarroFechada(ui.carro.fechada);
-    else if (chave === 'carroDia' && ui.carro) html = roscaCarroPeriodo(ui.carro);
     if (html) box.outerHTML = html;
   }
 

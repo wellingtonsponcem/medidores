@@ -38,7 +38,8 @@ function resp_ajuda(bool $ehAdmin): string
             . "/tuya — sincroniza o whatímetro da Av. Brasil\n"
             . "/usuarios — lista os acessos dos moradores\n"
             . "/senha usuario nova — redefine a senha de outra pessoa (`/senha maria 123456`)\n"
-            . "/convite — link de uso único para um morador entrar sem senha (`/convite wellington`)\n";
+            . "/convite — link de uso único para um morador entrar sem senha (`/convite wellington`)\n"
+            . "/contaluz dd/mm [outros N] — manda a última conta da Rua Inhambu ao Ganpo e ao Finpo\n";
     } else {
         $s .= "\n_Você consulta seu consumo. Lançamento é feito pelo administrador._";
     }
@@ -236,6 +237,32 @@ function resp_vinculo_errado(): string
 {
     return "Usuário ou senha não conferem, ou o cadastro está inativo.\n\n"
         . "Use `/vincular seu_usuario sua_senha` — são os mesmos dados do painel em " . SITE_URL;
+}
+
+/**
+ * Resposta do envio da conta de luz ao Ganpo.
+ *
+ * O carro fica no Ganpo (sai do dinheiro da Uber); o resto da Casa 2, sem o carro
+ * e sem a parte de terceiros, vira conta pendente no Finpo no dia do vencimento.
+ */
+function resp_conta_luz(array $r): string
+{
+    if (empty($r['ok'])) {
+        return "⚠️ Conta de luz não foi ao Ganpo: " . ($r['erro'] ?? 'erro desconhecido') . "\n"
+            . "Para tentar de novo: `/contaluz dd/mm` (vencimento) e, se alguém paga uma parte, `outros N` em kWh.";
+    }
+    $c = $r['corpo'] ?? [];
+    $s = "🔌 *Conta de luz enviada* · " . fmt_data_br($c['de'] ?? '') . " a " . fmt_data_br($c['ate'] ?? '') . "\n"
+        . "🚗 Carro: " . fmt_num($r['carro']['kwh'] ?? 0, 1) . " kWh · " . fmt_moeda($r['carro']['valor'] ?? 0)
+        . " (" . (int) ($r['carro']['recargas'] ?? 0) . " recargas) — fica no Ganpo\n";
+    if (($r['outros'] ?? 0) > 0) {
+        $s .= "👤 Outros: " . fmt_moeda($r['outros']) . " — pagam à parte\n";
+    }
+    $s .= "🏠 Casa sem o carro: " . fmt_moeda($r['casa']['valor'] ?? 0) . " · vence " . fmt_data_br($c['vencimento'] ?? '') . "\n";
+    $s .= !empty($r['finpo']['ok'])
+        ? "✅ Lançada no Finpo como conta a pagar."
+        : "⚠️ O Finpo não recebeu: " . ($r['finpo']['erro'] ?? 'sem resposta') . ". Rode `/contaluz` de novo — não duplica.";
+    return $s;
 }
 
 function resp_sem_permissao(): string

@@ -37,6 +37,7 @@ require_once __DIR__ . '/lib/Acesso.php';
 require_once __DIR__ . '/lib/Convite.php';
 require_once __DIR__ . '/lib/Grafico.php';
 require_once __DIR__ . '/lib/TrocaSenha.php';
+require_once __DIR__ . '/lib/Ganpo.php';
 require_once BOT_RAIZ . '/db_config.php';
 
 /**

@@ -94,4 +94,10 @@ $fonte = file_get_contents(dirname(__DIR__) . '/bot/index.php');
 ok(strpos($fonte, "tecladoDePapeis(perfilDe(\$chatId) === 'loja2')") !== false, 'foto sem classificação da Loja 02 usa o teclado só de energia');
 ok(strpos($fonte, "\$perfil === 'loja2' ? 'av_brasil' : 'rua_inhambu'") !== false, 'fatura da Loja 02 começa na Av. Brasil');
 
+// ---- relógio da foto na Av. Brasil: Loja 02 ou Casa 03 ----
+$antAv = ['leitura_interno' => '6377.7', 'leitura_interno_2' => '3414'];
+igual(Ocr::relogioDaAvBrasil(4073, $antAv), 'loja2', '04073 segue a Loja 02 (3414), não a Casa 03 (6377)');
+igual(Ocr::relogioDaAvBrasil(7204.5, $antAv), 'casa03', 'print do Tuya (7204) segue a Casa 03');
+igual(Ocr::relogioDaAvBrasil(3000, $antAv), null, 'menor que as duas: não é de nenhum');
+
 encerrarTeste();

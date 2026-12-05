@@ -336,6 +336,11 @@ function aoComando(int $chatId, array $m, string $texto): void
             cmdLogo($chatId);
             return;
 
+        case 'contaluz':
+        case 'luzganpo':
+            cmdContaLuz($chatId, $args);
+            return;
+
         case 'convite':
         case 'convidar':
             cmdConvite($chatId, $args);
@@ -1182,6 +1187,13 @@ function aoLerFotos(int $chatId, array $fotos): void
             return;
         }
 
+        // sem legenda, o admin cai na Rua Inhambu; se o número não serve para a
+        // Casa 2 (relógio não anda para trás) mas serve para a Loja 02, é da Av. Brasil
+        if ($local === 'rua_inhambu' && Ocr::conferirRelogioNovo('rua_inhambu', $leituraWatimetro) !== null
+            && Ocr::relogioDaAvBrasil($leituraWatimetro, Banco::ultimaEnergiaBruta('av_brasil')) === 'loja2') {
+            $local = 'av_brasil';
+        }
+
         $recusa = Ocr::conferirRelogioNovo($local, $leituraWatimetro);
         if ($recusa !== null) {
             Telegram::enviarMensagem($chatId, $recusa);
@@ -1496,6 +1508,40 @@ function aoClicarBotao(array $cb): void
         $rowGrafico = $p['tipo'] === 'agua' ? $dadosRateio : ($row ?? []);
         Grafico::enviarSeparadas(array_values($adminChatIds), $p['tipo'], $rowGrafico, $separadas, $nomes);
     }
+
+    // Conta da Rua Inhambu: o Ganpo acerta o carro e manda a parte da casa ao Finpo
+    if ($p['tipo'] === 'energia' && ($d['local'] ?? 'rua_inhambu') === 'rua_inhambu') {
+        Telegram::enviarMensagem($chatId, resp_conta_luz(Ganpo::enviarContaLuz(Banco::pdo())));
+    }
+}
+
+/** /contaluz [dd/mm] [outros N]: (re)envia a última conta da Rua Inhambu ao Ganpo. */
+function cmdContaLuz(int $chatId, array $args): void
+{
+    if (!ehAdmin($chatId)) {
+        Telegram::enviarMensagem($chatId, resp_sem_permissao());
+        return;
+    }
+    $vencimento = null;
+    $outros = 0.0;
+    for ($i = 0; $i < count($args); $i++) {
+        $a = strtolower(trim((string) $args[$i]));
+        if (preg_match('/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/', $a, $m)) {
+            $ano = isset($m[3]) && $m[3] !== '' ? (int) $m[3] : (int) date('Y');
+            $iso = sprintf('%04d-%02d-%02d', $ano, (int) $m[2], (int) $m[1]);
+            // vencimento em janeiro de uma conta lida em dezembro
+            if (!isset($m[3]) || $m[3] === '') {
+                if ($iso < date('Y-m-d', strtotime('-60 days'))) {
+                    $iso = sprintf('%04d-%02d-%02d', $ano + 1, (int) $m[2], (int) $m[1]);
+                }
+            }
+            $vencimento = fmt_data_iso($iso);
+        } elseif (in_array($a, ['outros', 'mirian', 'terceiros'], true) && isset($args[$i + 1])) {
+            $outros = max(0.0, (float) str_replace(',', '.', (string) $args[++$i]));
+        }
+    }
+    Telegram::acaoChat($chatId);
+    Telegram::enviarMensagem($chatId, resp_conta_luz(Ganpo::enviarContaLuz(Banco::pdo(), $vencimento, $outros)));
 }
 
 

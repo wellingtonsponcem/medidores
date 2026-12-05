@@ -19,6 +19,14 @@ $supabaseKey = $env['SUPABASE_KEY'];
 // Western America Data Center
 $baseUrl = 'https://openapi.tuyaus.com';
 
+// O bot inclui este arquivo de DENTRO de um método (Pendencia::executarTuya): aí as
+// variáveis acima são locais e o `global` da função via null — a URL saía vazia e o
+// token voltava "null". Publicar em $GLOBALS faz funcionar no cron e no bot.
+$GLOBALS['clientId'] = $clientId;
+$GLOBALS['secret'] = $secret;
+$GLOBALS['baseUrl'] = $baseUrl;
+
+if (!function_exists('tuya_request')) {
 function tuya_request($method, $path, $token = '', $body = '')
 {
     global $clientId, $secret, $baseUrl;
@@ -53,6 +61,7 @@ function tuya_request($method, $path, $token = '', $body = '')
     $response = curl_exec($ch);
     curl_close($ch);
     return json_decode($response, true);
+}
 }
 
 try {

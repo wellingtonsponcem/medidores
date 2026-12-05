@@ -199,3 +199,19 @@
   body.mx-ativo #dev-mode-trigger { bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important; }
 }
 .mx-vazio p { margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: var(--mx-muted); }
+
+/* ---------- tela do carro: agora x última conta ---------- */
+.mx-rotulo { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mx-muted); }
+.mx-grande { margin: 4px 0 0; font-family: 'Manrope', sans-serif; font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.mx-divisao { display: flex; height: 14px; border-radius: 99px; overflow: hidden; margin-top: 14px; background: #c9d3de; }
+.mx-divisao i { display: block; height: 100%; }
+.mx-divisao .carro, .mx-partes i.carro { background: var(--mx-accent); }
+.mx-divisao .resto { flex: 1; }
+.mx-partes i.resto { background: #c9d3de; }
+.mx-partes { list-style: none; padding: 0; margin: 12px 0 0; }
+.mx-partes li { display: grid; grid-template-columns: 12px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; }
+.mx-partes li + li { border-top: 1px solid var(--mx-line); }
+.mx-partes i { width: 12px; height: 12px; border-radius: 4px; }
+.mx-partes span { font-weight: 600; }
+.mx-partes small { display: block; font-size: 12px; font-weight: 400; color: var(--mx-muted); margin-top: 2px; }
+.mx-partes b { font-variant-numeric: tabular-nums; }

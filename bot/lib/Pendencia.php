@@ -274,6 +274,7 @@ class Pendencia
                     'ref1' => $d['ref1'] ?? null,
                     'ref2' => $d['ref2'] ?? null,
                     'fixo' => $d['fixo'] ?? 0,
+                    'vencimento' => $d['vencimento'] ?? null,
                 ]);
                 return ['ok' => true, 'id' => $id];
             }
