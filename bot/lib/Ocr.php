@@ -636,52 +636,60 @@ Retorne os dados estritamente em formato JSON para integração de sistema:
         ];
 
         if ($local === 'av_brasil') {
-            // Relógio lido numa foto junto com a fatura: na Av. Brasil o relógio de
-            // foto é o da Loja 02 (Fernando). Antes ele caía no lugar da Casa 03.
-            $lidoNaFoto = $payload['interno'];
+            // A foto do relógio vale para o cálculo; o Tuya só confere
+            // (energia_av_brasil_casa03). O relógio fotografado na Av. Brasil é o
+            // da Loja 02: foto dele junto com a fatura vale mais que a guardada.
+            // Se o número da foto segue a Casa 03 e não a Loja 02, é print do app
+            // Tuya: não entra como Loja 02.
+            $fotoLoja = $payload['interno'] > 0 ? $payload['interno'] : null;
             $payload['interno'] = 0.0;
-            $loja2DaFoto = null;
-            if ($lidoNaFoto > 0) {
-                $qual = self::relogioDaAvBrasil($lidoNaFoto, $ant);
-                $temRef = $ant !== null && (energia_base_anterior($ant)['interno2_ref'] !== null || energia_base_anterior($ant)['interno_ref'] !== null);
-                if ($qual === 'casa03') {
-                    $payload['interno'] = $lidoNaFoto; // print do app Tuya
-                } elseif ($qual === 'loja2' || !$temRef) {
-                    $loja2DaFoto = $lidoNaFoto;
-                    Banco::salvarLeituraFoto(self::RELOGIO_POR_FOTO['av_brasil']['chave'], $lidoNaFoto);
+            $lojaValor = null;
+            if ($fotoLoja !== null && self::relogioDaAvBrasil($fotoLoja, $ant) === 'casa03') {
+                $payload['avisos_ocr'][] = 'O número da foto (' . fmt_num($fotoLoja, 0)
+                    . ') segue a Casa 03 (print do Tuya), não a Loja 02 — não usei como Loja 02.';
+                $fotoLoja = null;
+            }
+            if ($fotoLoja !== null) {
+                $recusa = self::conferirRelogioNovo('av_brasil', $fotoLoja);
+                if ($recusa === null) {
+                    $lojaValor = $fotoLoja;
                 } else {
-                    $payload['avisos_ocr'][] = 'O relógio da foto (' . fmt_num($lidoNaFoto, 0)
-                        . ') é menor que as últimas leituras da Av. Brasil — não usei. Confira a foto.';
+                    $payload['avisos_ocr'][] = 'Relógio da Loja 02 na foto: ' . $recusa;
                 }
             }
-
-            // A Casa 03 (Graça) é o Tuya: sincroniza SEMPRE antes do rateio, para a
-            // leitura ser do dia da conta e não a da última coleta automática.
-            if ($payload['interno'] <= 0) {
-                $sync = Pendencia::executarTuya([]);
-                if (empty($sync['ok'])) {
-                    $payload['avisos_ocr'][] = 'O Tuya (Casa 03) não sincronizou agora — usei a última leitura guardada.';
-                }
-                $tuya = Banco::ultimoTuya($payload['data']);
-                if ($tuya) {
-                    $payload['interno'] = (float) $tuya['valor_extraido'];
-                    $payload['tuya_em'] = (string) $tuya['data_leitura'];
+            if ($lojaValor === null) {
+                $watLoja = self::relogioParaRateio('av_brasil', 'Loja 02');
+                $lojaValor = $watLoja['valor'];
+                if ($watLoja['aviso']) {
+                    $payload['avisos_ocr'][] = $watLoja['aviso'];
                 }
             }
+            $payload['interno2'] = $lojaValor;
 
-            // O watímetro da Loja 02 (Fernando) chega por foto — desde que seja deste mês
-            $watLoja = $loja2DaFoto !== null
-                ? ['valor' => $loja2DaFoto, 'aviso' => null]
-                : self::relogioParaRateio('av_brasil', 'Loja 02');
-            $payload['interno2'] = $watLoja['valor'];
-            if ($watLoja['aviso']) {
-                $payload['avisos_ocr'][] = $watLoja['aviso'];
+            // Tuya da Casa 03 (Graça): sincroniza SEMPRE antes do rateio, para a
+            // conferência ser do dia da conta e não a da última coleta automática.
+            $sync = Pendencia::executarTuya([]);
+            if (empty($sync['ok'])) {
+                $payload['avisos_ocr'][] = 'O Tuya (Casa 03) não sincronizou agora — usei a última leitura guardada.';
+            }
+            $tuya = Banco::ultimoTuya($payload['data']);
+            if ($tuya) {
+                $payload['tuya_em'] = (string) $tuya['data_leitura'];
             }
 
-            $payload['ref1'] = energia_base_anterior($ant)['interno_ref'];
-            if (empty($payload['interno2'])) {
-                $payload['avisos_ocr'][] = 'Não li o relógio da Loja 02 — o valor dela sai por diferença do total.';
-            }
+            $base = energia_base_anterior($ant);
+            $casa3 = energia_av_brasil_casa03(
+                $payload['padrao'],
+                $lojaValor,
+                $base['interno2_ref'],
+                $base['interno_ref'],
+                $tuya ? (float) $tuya['valor_extraido'] : null
+            );
+            $payload['interno'] = $casa3['interno'];
+            $payload['ref1'] = $casa3['ref1'];
+            $payload['fonte_casa3'] = $casa3['fonte'];
+            $payload['conferencia_tuya'] = $casa3['consumo_tuya'];
+            $payload['avisos_ocr'] = array_merge($payload['avisos_ocr'], $casa3['avisos']);
         } elseif ($local === 'rua_inhambu') {
             if ($payload['interno'] <= 0) {
                 $watCasa2 = self::relogioParaRateio('rua_inhambu', 'Casa 2');

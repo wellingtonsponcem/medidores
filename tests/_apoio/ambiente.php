@@ -13,6 +13,8 @@ require_once __DIR__ . '/PdoFalso.php';
 // zera o estado estático entre arquivos de teste
 Banco::$pdo = null;
 Http::$transporte = null;
+// a fatura da Av. Brasil sincroniza o Tuya sempre: no teste, sem rede
+Pendencia::$coletaTuya = fn() => ['ok' => true, 'detalhe' => 'teste'];
 putenv('GEMINI_API_KEY');
 putenv('TELEGRAM_BOT_TOKEN');
 putenv('TELEGRAM_SECRET_TOKEN');

@@ -191,6 +191,84 @@ function rateio_energia(array $atual, array $anterior, string $local = 'rua_inha
 }
 
 /**
+ * Leitura da Casa 03 (Av. Brasil) que vai para o rateio.
+ *
+ * A foto do relógio é a fonte do cálculo; o Tuya da Casa 03 serve só para
+ * conferência. Na Av. Brasil o relógio fotografado é o da Loja 02, então,
+ * com a foto dela, a Casa 03 fica com o resto da fatura (total − Loja 02) e a
+ * soma das duas fecha com o que a EDP cobrou. Antes a Casa 03 saía do Tuya:
+ * na conta de 12/2026 (1.479 kWh) o Tuya deu 826,8 kWh, a foto da Loja 02 deu
+ * 659 kWh, e as duas juntas cobravam 6,8 kWh a mais que a fatura.
+ *
+ * A view vw_energia_rateio calcula a Casa 03 como leitura_interno menos
+ * leitura_interno_anterior_ref. Para ela chegar no mesmo número sem mudar o
+ * banco, `interno` continua sendo o contador do Tuya (é ele a base do mês que
+ * vem e da conferência) e `ref1` é ajustada para `interno − Casa 03`.
+ *
+ * Sem foto da Loja 02 deste mês não há como medir pela foto: o Tuya entra só
+ * para não travar o lançamento, com aviso para o admin pedir a foto.
+ *
+ * @param float      $padrao     consumo total da fatura (kWh)
+ * @param float|null $loja       leitura da foto do relógio da Loja 02
+ * @param float|null $baseLoja   leitura da Loja 02 no último rateio gravado
+ * @param float|null $baseCasa3  leitura da Casa 03 (contador do Tuya) no último rateio
+ * @param float|null $tuya       contador do Tuya agora
+ * @return array{interno: float, ref1: ?float, fonte: string, consumo_casa3: ?float, consumo_tuya: ?float, avisos: string[]}
+ */
+function energia_av_brasil_casa03(float $padrao, ?float $loja, ?float $baseLoja, ?float $baseCasa3, ?float $tuya): array
+{
+    $avisos = [];
+    $consumoTuya = $tuya !== null && $baseCasa3 !== null && $tuya >= $baseCasa3 ? $tuya - $baseCasa3 : null;
+
+    if ($loja !== null && $baseLoja !== null && $loja >= $baseLoja) {
+        $consumoLoja = $loja - $baseLoja;
+        $casa3 = max(0.0, $padrao - $consumoLoja);
+        if ($consumoLoja > $padrao) {
+            $avisos[] = 'A foto da Loja 02 dá ' . fmt_num($consumoLoja, 2) . ' kWh, mais que a fatura inteira ('
+                . fmt_num($padrao, 2) . ' kWh). Confira a foto do relógio.';
+        }
+        // o contador do Tuya continua sendo a leitura gravada; sem ele, um contador
+        // que anda exatamente o consumo calculado
+        $contador = $consumoTuya !== null ? (float) $tuya : (float) ($baseCasa3 ?? 0) + $casa3;
+        if ($consumoTuya !== null) {
+            $dif = $consumoTuya - $casa3;
+            $avisos[] = 'Conferência Tuya: a Casa 03 mediu ' . fmt_num($consumoTuya, 2) . ' kWh no Tuya; pela foto da Loja 02 ficou '
+                . fmt_num($casa3, 2) . ' kWh' . (abs($dif) >= 0.01
+                    ? ' (diferença de ' . fmt_num($dif, 2) . ' kWh). Vale a foto.'
+                    : ' (bateu).');
+        } else {
+            $avisos[] = 'Conferência Tuya: sem leitura do Tuya para comparar.';
+        }
+        return [
+            'interno' => round($contador, 2),
+            'ref1' => round($contador - $casa3, 2),
+            'fonte' => 'foto',
+            'consumo_casa3' => (float) $casa3,
+            'consumo_tuya' => $consumoTuya,
+            'avisos' => $avisos,
+        ];
+    }
+
+    if ($loja !== null && $baseLoja === null) {
+        $avisos[] = 'Não há leitura anterior da Loja 02 gravada, então não dá para calcular o consumo dela pela foto.';
+    }
+    if ($tuya !== null) {
+        $avisos[] = 'Sem foto da Loja 02 deste mês, usei o Tuya da Casa 03 só para não travar. '
+            . 'O certo é pedir a foto do relógio da Loja 02 e mandar a fatura de novo.';
+    } else {
+        $avisos[] = 'Sem foto da Loja 02 e sem leitura do Tuya: a Casa 03 ficou sem leitura.';
+    }
+    return [
+        'interno' => (float) ($tuya ?? 0),
+        'ref1' => $baseCasa3,
+        'fonte' => $tuya !== null ? 'tuya' : 'nenhuma',
+        'consumo_casa3' => $consumoTuya,
+        'consumo_tuya' => $consumoTuya,
+        'avisos' => $avisos,
+    ];
+}
+
+/**
  * Lista de avisos sobre uma leitura de água proposta.
  *
  * Existe porque a maior fonte de erro do lançamento é leitura anterior fora de

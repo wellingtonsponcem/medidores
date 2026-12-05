@@ -170,11 +170,17 @@ class Pendencia
             $s .= 'Valor do kWh: ' . fmt_moeda($r['valor_kwh']) . "\n\n";
         }
 
+        // Av. Brasil: com a foto da Loja 02, a Casa 03 é o resto da fatura (o Tuya só confere)
+        $fonte = $d['fonte_casa3'] ?? null;
+        $sufInterno = $fonte === 'foto' ? ' (fatura − ' . $r['externo_rotulo'] . ')'
+            : ($fonte === 'tuya' ? ' (Tuya)' : ($r['medido'] ? ' (medido)' : ' (residual)'));
+        $sufExterno = $r['medido'] ? ($fonte === 'foto' ? ' (foto)' : ' (medido)') : ' (residual)';
+
         $s .= "*Rateio previsto*\n";
         $s .= "• {$r['interno_rotulo']}: " . fmt_num($r['consumo_interno'], 2) . ' kWh → *' . fmt_moeda($r['valor_interno'])
-            . ($r['medido'] ? " (medido)" : " (residual)") . "*\n";
+            . $sufInterno . "*\n";
         $s .= "• {$r['externo_rotulo']}: " . fmt_num($r['consumo_externo'], 2) . ' kWh → *' . fmt_moeda($r['valor_externo'])
-            . ($r['medido'] ? " (medido)" : " (residual)") . "*\n";
+            . $sufExterno . "*\n";
 
         if (!$r['medido']) {
             $s .= "\n_Sem o relógio do " . $r['externo_rotulo'] . " medido, o valor sai por diferença do total._";
@@ -302,8 +308,14 @@ class Pendencia
      * Brasil também disparam a coleta. Era private, e cada uma dessas chamadas
      * morria com erro fatal — o Telegram reenviava o update e o bot repetia.
      */
+    /** Só para testes: substitui a coleta real (sem rede nem credenciais). */
+    public static $coletaTuya = null;
+
     public static function executarTuya(array $d): array
     {
+        if (self::$coletaTuya !== null) {
+            return (self::$coletaTuya)($d);
+        }
         $arquivo = BOT_RAIZ . '/cron/coleta_tuya.php';
         $envDoCron = BOT_RAIZ . '/cron/.env';
 
