@@ -38,6 +38,14 @@ class Banco
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
         ]);
+        // O MySQL da hospedagem derruba conexão parada há 20 s (wait_timeout=20).
+        // Um álbum passa mais que isso no Gemini entre uma consulta e outra, e a
+        // volta ao banco dava "MySQL server has gone away" — o álbum se perdia.
+        try {
+            self::$pdo->exec('SET SESSION wait_timeout = 600');
+        } catch (Throwable $e) {
+            // sem permissão para mudar: segue com o padrão do servidor
+        }
         return self::$pdo;
     }
 
@@ -525,7 +533,11 @@ class Banco
             if ((int) ($u['ativo'] ?? 1) === 0) {
                 continue;
             }
-            $mapa[$u['perfil']] = ucfirst((string) $u['nome']);
+            // Dois logins no mesmo perfil (Fernando e Gleiciane na Loja 02): vale o
+            // primeiro. Antes o último sobrescrevia e o cartão saía "Gleiciane".
+            if (!isset($mapa[$u['perfil']])) {
+                $mapa[$u['perfil']] = ucfirst((string) $u['nome']);
+            }
         }
         return $mapa;
     }

@@ -100,4 +100,15 @@ igual(Ocr::relogioDaAvBrasil(4073, $antAv), 'loja2', '04073 segue a Loja 02 (341
 igual(Ocr::relogioDaAvBrasil(7204.5, $antAv), 'casa03', 'print do Tuya (7204) segue a Casa 03');
 igual(Ocr::relogioDaAvBrasil(3000, $antAv), null, 'menor que as duas: não é de nenhum');
 
+// ---- nome da Loja 02 no cartão: dois logins no mesmo perfil ----
+$pdo->tabelas['usuarios'] = [
+    ['id' => 1, 'nome' => 'gleiciane', 'perfil' => 'loja2', 'ativo' => 1],
+    ['id' => 2, 'nome' => 'fernando', 'perfil' => 'loja2', 'ativo' => 1],
+    ['id' => 3, 'nome' => 'mirian', 'perfil' => 'casa2', 'ativo' => 0],
+    ['id' => 4, 'nome' => 'wellington', 'perfil' => 'casa2', 'ativo' => 1],
+];
+$mapa = Banco::nomesPorPerfil();
+igual($mapa['loja2'], 'Fernando', 'Loja 02 aparece como Fernando, não Gleiciane');
+igual($mapa['casa2'], 'Wellington', 'inativo não entra no nome');
+
 encerrarTeste();

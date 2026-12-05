@@ -374,6 +374,11 @@ class PdoFalsoStatement
                 fn($u) => (string) $u['id'] === (string) $params[':id'] && (int) $u['ativo'] === 1));
             return true;
         }
+        if ($this->sql === 'SELECT * FROM usuarios ORDER BY perfil, nome') {
+            $this->linhas = array_values($this->pdo->tabelas['usuarios']);
+            usort($this->linhas, fn($a, $b) => [$a['perfil'], $a['nome']] <=> [$b['perfil'], $b['nome']]);
+            return true;
+        }
         if ($this->sql === 'SELECT * FROM usuarios WHERE perfil = :p AND ativo = 1') {
             $this->linhas = array_values(array_filter($this->pdo->tabelas['usuarios'],
                 fn($u) => (string) $u['perfil'] === (string) $params[':p'] && (int) $u['ativo'] === 1));
