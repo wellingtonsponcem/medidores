@@ -78,4 +78,20 @@ Conversa::definir(8, 'classificando_foto', []);
 $pdo->tabelas['telegram_aguardando'][8]['atualizado_em'] = date('Y-m-d H:i:s', time() - 3600);
 igual(Conversa::ler(8)['estado'], null, 'pergunta rápida expira em 15 minutos');
 
+// ---- confirmar: o rateio é calculado antes de gravar (água 12/2026) ----
+$pdo = ambiente();
+Banco::inserirAgua(['data' => '2026-11-27', 'cesan' => 1861, 'h1' => 518, 'h2' => 299, 'h3' => 202, 'fatura' => 407.06]);
+$pend = ['tipo' => 'agua', 'payload' => ['data' => '2026-12-29', 'cesan' => 1901, 'h1' => 538, 'h2' => 311, 'h3' => 207, 'fatura' => 630.24]];
+$antes = Pendencia::rateioDaPendencia($pend);
+igual([$antes['consumo_cesan'], $antes['consumo_h1'], $antes['consumo_h2'], $antes['consumo_h3'], $antes['consumo_servico']],
+    [40.0, 8.0, 12.0, 5.0, 15.0], 'antes de gravar o consumo sai certo');
+Pendencia::executar($pend);
+igual(Pendencia::rateioDaPendencia($pend)['consumo_cesan'], 0.0, 'depois de gravar a leitura vira a própria base e zera');
+// index.php é o webhook e não pode ser incluído aqui: confere a ordem no código
+$fonte = file_get_contents(dirname(__DIR__) . '/bot/index.php');
+$clique = substr($fonte, (int) strpos($fonte, 'function aoClicarBotao'));
+$clique = substr($clique, 0, (int) strpos($clique, "\nfunction ", 10));
+igual(substr_count($clique, 'Pendencia::rateioDaPendencia('), 1, 'o clique calcula o rateio uma vez só');
+ok(strpos($clique, 'Pendencia::rateioDaPendencia(') < strpos($clique, 'Pendencia::executar('), 'e calcula antes de gravar');
+
 encerrarTeste();

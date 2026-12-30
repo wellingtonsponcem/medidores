@@ -1399,6 +1399,11 @@ function aoClicarBotao(array $cb): void
         return;
     }
 
+    // O rateio da água compara com a última leitura do banco. Depois de gravar, a
+    // última passa a ser a própria leitura nova e tudo sairia 0 m³ / R$ 0,00, por
+    // isso ele é calculado aqui, antes.
+    $r = $p['tipo'] === 'agua' ? Pendencia::rateioDaPendencia($p) : [];
+
     // ---- claim atômico: o toque duplo não grava em dobro ----
     $reivindicada = Banco::reivindicarPendencia($id, $userId);
     if ($reivindicada === null) {
@@ -1422,7 +1427,6 @@ function aoClicarBotao(array $cb): void
 
     $p = Banco::pendencia($id);
     $d = $p['payload'];
-    $r = Pendencia::rateioDaPendencia($p);
     $nomes = Banco::nomesPorPerfil();
 
     $ok = "✅ *Leitura gravada*\n\n";
